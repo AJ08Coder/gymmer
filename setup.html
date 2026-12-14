@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Gymmer sheet setup</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <style>
+    :root {
+      --bg: #f2f2f7; --cell: #fff; --label: #000; --label2: rgba(60, 60, 67, .6); --sep: rgba(60, 60, 67, .29);
+      --blue: #007aff; --code: #f6f6f8; --green: #34c759;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #000; --cell: #1c1c1e; --label: #fff; --label2: rgba(235, 235, 245, .6); --sep: rgba(84, 84, 88, .65); --blue: #0a84ff; --code: #111113; --green: #30d158; }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--label);
+      font: 17px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+      padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left));
+    }
+    main { max-width: 680px; margin: 0 auto; }
+    h1 { font-size: 34px; line-height: 1.15; margin: 12px 0 6px; letter-spacing: .3px; }
+    .lede { color: var(--label2); margin: 0 0 24px; }
+    ol { list-style: none; counter-reset: step; padding: 0; margin: 0; }
+    ol > li {
+      counter-increment: step; position: relative; background: var(--cell); border-radius: 14px;
+      padding: 16px 16px 16px 58px; margin-bottom: 12px;
+    }
+    ol > li::before {
+      content: counter(step); position: absolute; left: 16px; top: 16px; width: 28px; height: 28px; border-radius: 50%;
+      background: var(--blue); color: #fff; font-weight: 700; font-size: 15px; display: grid; place-items: center;
+    }
+    li b { font-weight: 600; }
+    .note { color: var(--label2); font-size: 15px; margin-top: 6px; }
+    a { color: var(--blue); text-decoration: none; }
+    .menu { display: inline-block; font-size: 15px; background: var(--code); border: .5px solid var(--sep); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
+    .codebox { margin-top: 12px; border: .5px solid var(--sep); border-radius: 10px; overflow: hidden; }
+    .codebar { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--code); border-bottom: .5px solid var(--sep); font-size: 13px; color: var(--label2); }
+    button {
+      font: 600 15px -apple-system, system-ui, sans-serif; color: #fff; background: var(--blue); border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer;
+    }
+    button.done { background: var(--green); }
+    pre { margin: 0; max-height: 220px; overflow: auto; padding: 12px; font: 12px/1.5 ui-monospace, Menlo, monospace; background: var(--code); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Connect a Google Sheet</h1>
+  <p class="lede">One-time setup, about 5 minutes. It’s easiest on a computer. After this, every weight you log saves to your sheet automatically.</p>
+
+  <ol>
+    <li>
+      Open your <b>Gymmer</b> Google Sheet, or make a new empty one at <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a>.
+    </li>
+    <li>
+      In the sheet’s menu, click <span class="menu">Extensions</span> → <span class="menu">Apps Script</span>.
+    </li>
+    <li>
+      Delete everything in the code box, paste the script below, then click <b>Save</b> (the disk icon).
+      <div class="codebox">
+        <div class="codebar"><span>Code.gs</span><button id="copy">Copy script</button></div>
+        <pre id="code">Loading…</pre>
+      </div>
+    </li>
+    <li>
+      Click <span class="menu">Deploy</span> → <span class="menu">New deployment</span>. Click the gear next to “Select type” and choose <b>Web app</b>. Set:
+      <div class="note">Execute as: <b>Me</b><br>Who has access: <b>Anyone</b></div>
+      Then click <b>Deploy</b>.
+    </li>
+    <li>
+      Click <b>Authorize access</b> and pick your Google account. Google will say <i>“Google hasn’t verified this app”</i>. That’s expected, because this is your own script. Click <b>Advanced</b> → <b>Go to … (unsafe)</b> → <b>Allow</b>.
+    </li>
+    <li>
+      Copy the <b>Web app URL</b>. It starts with <code>https://script.google.com/macros/s/</code> and ends with <code>/exec</code>.
+      <div class="note">Keep it private. Anyone with this link could change your sheet.</div>
+    </li>
+    <li>
+      On your iPhone, open Gymmer → tap <b>⋯</b> → paste the URL under <b>Google Sheet Sync</b> → tap <b>Connect</b>.
+      <div class="note">Copied it on a Mac? With both devices on the same Apple ID, you can just paste on your iPhone (Universal Clipboard). Otherwise, send it to yourself in Notes or Messages.</div>
+    </li>
+  </ol>
+</main>
+<script>
+  const pre = document.getElementById('code');
+  fetch('sync/Code.gs').then((r) => r.text()).then((t) => { pre.textContent = t; }).catch(() => { pre.textContent = 'Couldn’t load the script. Check your connection and reload.'; });
+  document.getElementById('copy').addEventListener('click', async (e) => {
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      e.target.textContent = 'Copied ✓';
+      e.target.classList.add('done');
+      setTimeout(() => { e.target.textContent = 'Copy script'; e.target.classList.remove('done'); }, 2000);
+    } catch (err) {
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }
+  });
+</script>
+</body>
+</html>

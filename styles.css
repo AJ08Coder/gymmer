@@ -19,6 +19,7 @@
   --green-fill: rgba(52, 199, 89, 0.15);
   --red-fill: rgba(255, 59, 48, 0.12);
   --toast: rgba(28, 28, 30, 0.92);
+  --alert: rgba(242, 242, 247, 0.9);
   --gutter: max(16px, env(safe-area-inset-left));
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   --rounded: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -45,6 +46,7 @@
     --green-fill: rgba(48, 209, 88, 0.18);
     --red-fill: rgba(255, 69, 58, 0.18);
     --toast: rgba(58, 58, 60, 0.95);
+    --alert: rgba(44, 44, 46, 0.92);
   }
 }
 
@@ -476,6 +478,55 @@ body.swiping .view, body.swiping #home::after { transition: none; }
   letter-spacing: inherit;
 }
 .input-row input::placeholder { color: var(--label3); }
+
+.list-footer a { color: var(--blue); text-decoration: none; }
+.row.red { color: var(--red); }
+.row.disabled { color: var(--label3); pointer-events: none; }
+.row.busy { color: var(--label2); pointer-events: none; }
+.input-row input[type="url"] { font-size: 15px; }
+.sync-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--label3); }
+.sync-dot.good { background: var(--green); }
+.sync-dot.wait, .sync-dot.busy { background: #ff9f0a; }
+.sync-dot.bad { background: var(--red); }
+
+/* ---------- Alert ---------- */
+.alert-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0);
+  transition: background 0.25s;
+}
+.alert-wrap.open { background: rgba(0, 0, 0, 0.4); }
+.alert {
+  width: 270px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--alert);
+  -webkit-backdrop-filter: blur(40px) saturate(1.8);
+  backdrop-filter: blur(40px) saturate(1.8);
+  text-align: center;
+  opacity: 0;
+  transform: scale(1.12);
+  transition: transform 0.25s var(--ease), opacity 0.2s;
+}
+.alert-wrap.open .alert { opacity: 1; transform: none; }
+.alert-text { padding: 19px 16px 18px; }
+.alert-title { font-size: 17px; line-height: 22px; font-weight: 600; }
+.alert-msg { margin-top: 3px; font-size: 13px; line-height: 18px; letter-spacing: -0.08px; }
+.alert button {
+  display: block;
+  width: 100%;
+  height: 44px;
+  border-top: 0.5px solid var(--sep);
+  color: var(--blue);
+}
+.alert button.cancel { font-weight: 600; }
+.alert button.destructive { color: var(--red); }
+.alert button:active { background: var(--fill); }
 
 /* ---------- Toast ---------- */
 .toast {

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>Gymmer</title>
+  <meta name="description" content="Simple offline weight tracker for gym machines.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Gymmer">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Tapping this hidden iOS switch gives a light haptic tick on iPhone. -->
+  <div class="haptic" aria-hidden="true"><label id="hapticLabel"><input type="checkbox" switch tabindex="-1"></label></div>
+
+  <main id="app">
+    <!-- Machine list for the selected day -->
+    <section class="view" id="home">
+      <header class="nav" id="homeNav">
+        <button class="nav-btn icon" id="settingsBtn" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><circle cx="7.5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="12" r="1.1" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <div class="nav-title" id="homeNavTitle"></div>
+        <div class="nav-right">
+          <button class="nav-btn" id="editBtn">Edit</button>
+          <button class="nav-btn icon" id="addBtn" aria-label="Add machine">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="scroll" id="homeScroll">
+        <div class="inner">
+          <h1 class="large-title" id="homeTitle"></h1>
+          <div class="segmented days" id="daySeg" role="tablist" aria-label="Workout day"></div>
+          <div class="list-header" id="progress"></div>
+          <ul class="list" id="machineList"></ul>
+          <p class="list-footer" id="homeFooter"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- One machine: set weight, log it, see history -->
+    <section class="view" id="detail" aria-hidden="true">
+      <header class="nav" id="detailNav">
+        <button class="nav-btn back" id="backBtn">
+          <svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 2 10l8 8"/></svg>
+          <span id="backLabel"></span>
+        </button>
+        <div class="nav-title" id="detailNavTitle"></div>
+        <div class="nav-right">
+          <button class="nav-btn" id="machineEditBtn">Edit</button>
+        </div>
+      </header>
+      <div class="scroll" id="detailScroll">
+        <div class="inner">
+          <h1 class="large-title" id="detailTitle"></h1>
+
+          <div class="weight-card">
+            <button class="round-btn" id="minusBtn" aria-label="Less weight">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg>
+            </button>
+            <div class="weight-field">
+              <input id="weightInput" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" aria-label="Weight in kilograms">
+              <div class="unit">kg</div>
+            </div>
+            <button class="round-btn" id="plusBtn" aria-label="More weight">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <p class="weight-hint" id="weightHint"></p>
+          </div>
+
+          <button class="primary" id="logBtn"></button>
+
+          <div class="stats" id="stats"></div>
+          <div id="chartWrap"></div>
+
+          <div class="list-header"><span>History</span><button id="histEditBtn">Edit</button></div>
+          <ul class="list" id="historyList"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="sheetRoot"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

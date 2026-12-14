@@ -5,8 +5,7 @@
 A dead-simple gym weight tracker for iPhone. Pick your day (Push / Pull / Legs / Upper / Lower), tap a machine, log the weight. It shows what you did last time, your best, a progress chart and full history.
 
 - Works fully offline after the first open (service worker cache).
-- Data lives on your phone (`localStorage`) and auto-syncs to a Google Sheet in your Drive once connected (**⋯ → Google Sheet Sync**). It works offline and syncs when signal returns. Setup steps: [setup.html](setup.html); the Apps Script is [sync/Code.gs](sync/Code.gs).
-- **⋯ → Export Backup** still saves a JSON file as an extra safety net.
+- Data lives only on your phone (`localStorage`). Use **⋯ → Export Backup** now and then.
 - No build step, no dependencies: plain HTML, CSS and JS.
 
 ## Install on iPhone

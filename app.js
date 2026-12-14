@@ -96,27 +96,12 @@
 
   let S = load();
 
-  // Google Sheet sync settings live apart from the workout data (so backups never contain the URL).
-  const SYNC_KEY = 'gymmer.sync';
-  function loadSync() {
-    try {
-      const s = JSON.parse(localStorage.getItem(SYNC_KEY));
-      if (isObj(s) && typeof s.url === 'string') return s;
-    } catch (e) { /* none */ }
-    return {};
-  }
-  let SY = loadSync();
-  function saveSync() {
-    try { localStorage.setItem(SYNC_KEY, JSON.stringify(SY)); } catch (e) { /* ignore */ }
-  }
-
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(S));
     } catch (e) {
       toast('Couldn’t save on this phone');
     }
-    scheduleSync();
   }
 
   /* ================= Helpers ================= */
@@ -230,9 +215,7 @@
       : '<li class="empty">No machines on this day yet.<br>Tap + to add one.</li>';
 
     const anyLogs = Object.values(S.logs).some((l) => l.length);
-    $('#homeFooter').textContent = syncNeedsAttention()
-      ? '⚠︎ Google Sheet sync needs attention. Tap ⋯ to fix it.'
-      : editing
+    $('#homeFooter').textContent = editing
       ? 'Drag ≡ to reorder. Tap a machine to rename it or change its days. Removing a machine from a day keeps its history.'
       : anyLogs ? '' : 'Tap a machine, set the weight, then tap Log. Tap + to add machines and Edit to reorder them.';
 
@@ -733,24 +716,22 @@
       cancel: null,
       action: 'Done',
       build(body, api) {
-        const nLogs = countLogs(S);
+        const nLogs = Object.values(S.logs).reduce((a, l) => a + l.length, 0);
         const nMachines = Object.keys(S.machines).length;
         body.innerHTML = `
-          <div id="syncSection"></div>
-          <div class="list-header">Backup File</div>
+          <div class="list-header">Backup</div>
           <ul class="list">
             <li class="row link tappable" id="sExport">Export Backup</li>
             <li class="row link tappable" id="sImport">Import Backup</li>
           </ul>
-          <p class="list-footer">Saves everything to a file you can keep in Files or iCloud Drive. Deleting Gymmer from your Home Screen deletes the data on this phone.</p>
+          <p class="list-footer">Your weights are saved only on this iPhone. Every so often, export a backup and save it to Files or iCloud Drive. Deleting Gymmer from your Home Screen deletes its data.</p>
           <div class="gap"></div>
           <ul class="list"><li class="row danger tappable" id="sReset">Reset Everything</li></ul>
-          <p class="list-footer">Deletes all history on this phone and restores the starter machines.${SY.url ? ' Also disconnects the Google Sheet, which keeps its copy.' : ''}</p>
+          <p class="list-footer">Deletes all history and restores the starter machines.</p>
           <div class="gap"></div>
           <p class="list-footer center">Gymmer · ${nMachines} machine${nMachines === 1 ? '' : 's'} · ${nLogs} log${nLogs === 1 ? '' : 's'}</p>
           <input type="file" id="sFile" accept="application/json,.json" hidden>`;
 
-        renderSyncSection($('#syncSection', body));
         $('#sExport', body).addEventListener('click', exportBackup);
 
         const file = $('#sFile', body);
@@ -779,8 +760,6 @@
 
         $('#sReset', body).addEventListener('click', () => {
           if (!confirm('Delete all your history and start again with the starter machines?')) return;
-          SY = {};
-          saveSync();
           S = seedState();
           save();
           api.close();
@@ -811,300 +790,6 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
-  /* ================= iOS-style alert ================= */
-
-  // buttons: [{ label, value, style: 'cancel' | 'destructive' }] → resolves with the tapped value
-  function choose({ title, message, buttons }) {
-    return new Promise((resolve) => {
-      const wrap = document.createElement('div');
-      wrap.className = 'alert-wrap';
-      wrap.innerHTML = `<div class="alert" role="alertdialog" aria-modal="true" aria-label="${esc(title)}">
-          <div class="alert-text"><div class="alert-title">${esc(title)}</div>${message ? `<div class="alert-msg">${esc(message)}</div>` : ''}</div>
-          ${buttons.map((b, i) => `<button data-i="${i}" class="${b.style || ''}">${esc(b.label)}</button>`).join('')}
-        </div>`;
-      document.body.appendChild(wrap);
-      requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.add('open')));
-      wrap.addEventListener('click', (e) => {
-        const b = e.target.closest('button[data-i]');
-        if (!b) return;
-        wrap.classList.remove('open');
-        setTimeout(() => wrap.remove(), 250);
-        resolve(buttons[Number(b.dataset.i)].value);
-      });
-    });
-  }
-
-  /* ================= Google Sheet sync ================= */
-
-  const countLogs = (st) => Object.values(st.logs).reduce((a, l) => a + l.length, 0);
-  const pick = (st) => ({ machines: st.machines, days: st.days, logs: st.logs });
-  // Stable stringify (sorted keys) so the same data always hashes the same.
-  function canon(x) {
-    if (Array.isArray(x)) return `[${x.map(canon).join(',')}]`;
-    if (isObj(x)) return `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${canon(x[k])}`).join(',')}}`;
-    return JSON.stringify(x);
-  }
-  function dataHash(st = S) {
-    const s = canon(pick(st));
-    let h = 5381;
-    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-    return `${(h >>> 0).toString(36)}.${s.length}`;
-  }
-  const isDirty = () => !!SY.url && dataHash() !== SY.hash;
-  const syncNeedsAttention = () => !!SY.url && (SY.error === 'conflict' || SY.error === 'script');
-  const validSyncUrl = (u) => /^https?:\/\/\S+\/exec$/.test(u.trim());
-
-  let syncTimer = null;
-  let syncing = false;
-  let syncAgain = false;
-
-  function scheduleSync(delay = 1500) {
-    if (!SY.url) return;
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => syncNow(false), delay);
-  }
-
-  // Talks to the Apps Script web app. text/plain keeps it a "simple" request (no CORS preflight).
-  async function sheetApi(body) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 25000);
-    try {
-      const res = body
-        ? await fetch(SY.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctrl.signal })
-        : await fetch(`${SY.url}?action=pull&t=${Date.now()}`, { signal: ctrl.signal });
-      const text = await res.text();
-      try {
-        return JSON.parse(text);
-      } catch (e) {
-        throw Object.assign(new Error('not-gymmer'), { code: 'not-gymmer' });
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  async function syncNow(manual) {
-    if (!SY.url) return;
-    if (syncing) { syncAgain = true; return; }
-    if (SY.error === 'conflict' && !manual) { renderSyncStatus(); return; }
-    const hash = dataHash();
-    if (!manual && hash === SY.hash) return;
-    if (!navigator.onLine) { SY.error = 'offline'; saveSync(); renderSyncStatus(); return; }
-
-    syncing = true;
-    renderSyncStatus();
-    const data = pick(S);
-    const prevTried = SY.tried; // the last push we sent, in case its reply never arrived
-    SY.tried = hash;
-    saveSync();
-    try {
-      let res = await sheetApi({ action: 'push', baseRev: SY.rev || 0, hash, data });
-      // Our previous push landed but the reply got lost (e.g. signal dropped): catch up and carry on.
-      if (!res.ok && res.error === 'conflict' && res.hash && (res.hash === SY.hash || res.hash === prevTried)) {
-        res = await sheetApi({ action: 'push', baseRev: res.rev, hash, data });
-      }
-      if (res.ok) {
-        Object.assign(SY, { rev: res.rev, hash, at: Date.now(), error: null, msg: null });
-        if (res.sheetUrl) SY.sheetUrl = res.sheetUrl;
-      } else {
-        SY.error = res.error === 'conflict' ? 'conflict' : 'script';
-        SY.msg = res.message || res.error || 'Unknown error';
-      }
-    } catch (e) {
-      SY.error = e.code === 'not-gymmer' ? 'script' : navigator.onLine ? 'network' : 'offline';
-      if (e.code === 'not-gymmer') SY.msg = 'The link didn’t answer like a Gymmer script.';
-    }
-    syncing = false;
-    saveSync();
-    renderSyncStatus();
-    if (!isPushed()) renderHome();
-    if (syncAgain) { syncAgain = false; scheduleSync(300); }
-  }
-
-  // Replace this phone's data with what's in the sheet.
-  function adoptSheet(data, rev) {
-    S = normalize({ v: 1, day: S.day, ...data });
-    Object.assign(SY, { rev, hash: dataHash(), at: Date.now(), error: null, msg: null });
-    saveSync();
-    save();
-    if (isPushed()) closeDetail(); else renderHome();
-  }
-
-  // Ask which copy wins when the sheet and the phone disagree.
-  async function reconcile(title) {
-    let res;
-    try {
-      res = await sheetApi(null);
-    } catch (e) {
-      alert(navigator.onLine ? 'Couldn’t reach your Google Sheet script.' : 'No internet connection right now.');
-      return false;
-    }
-    if (!res.ok || !isObj(res.data)) { alert('Your Google Sheet script returned an error.'); return false; }
-    if (res.sheetUrl) SY.sheetUrl = res.sheetUrl;
-    const sheet = normalize({ v: 1, day: S.day, ...res.data });
-    const sheetLogs = countLogs(sheet);
-    const phoneLogs = countLogs(S);
-    const choice = await choose({
-      title,
-      message: `Sheet: ${sheetLogs} log${sheetLogs === 1 ? '' : 's'}. This iPhone: ${phoneLogs} log${phoneLogs === 1 ? '' : 's'}. Which one should Gymmer keep?`,
-      buttons: [
-        { label: 'Use the Sheet’s Data', value: 'sheet' },
-        { label: 'Use This iPhone’s Data', value: 'phone' },
-        { label: 'Cancel', value: null, style: 'cancel' },
-      ],
-    });
-    if (choice === 'sheet') {
-      adoptSheet(res.data, res.rev);
-      toast('Loaded from Google Sheet');
-    } else if (choice === 'phone') {
-      Object.assign(SY, { rev: res.rev, error: null, msg: null });
-      saveSync();
-      await syncNow(true);
-      toast(SY.error ? 'Sync failed' : 'Google Sheet updated');
-    }
-    return !!choice;
-  }
-
-  async function connectSheet(url) {
-    SY = { url: url.trim() };
-    let res;
-    try {
-      res = await sheetApi(null);
-    } catch (e) {
-      SY = {};
-      saveSync();
-      if (!navigator.onLine) return 'You’re offline. Connect when you have signal.';
-      return 'Couldn’t reach that link. Check the URL ends in /exec and the deployment’s “Who has access” is set to Anyone.';
-    }
-    if (!res || !res.ok || !isObj(res.data)) {
-      SY = {};
-      saveSync();
-      return 'That link didn’t answer like the Gymmer script. Check you pasted the Web app URL.';
-    }
-    SY.sheetUrl = res.sheetUrl;
-    const sheet = normalize({ v: 1, day: S.day, ...res.data });
-    const sheetHasData = res.rev > 0 && (countLogs(sheet) > 0 || Object.keys(sheet.machines).length > 0);
-    if (sheetHasData) {
-      if (dataHash(sheet) === dataHash()) {
-        Object.assign(SY, { rev: res.rev, hash: dataHash(), at: Date.now() });
-      } else if (countLogs(S) === 0) {
-        adoptSheet(res.data, res.rev);
-        toast('Loaded your data from Google Sheet');
-      } else {
-        saveSync();
-        const ok = await reconcile('This sheet already has data');
-        if (!ok) { SY = {}; saveSync(); return 'Not connected.'; }
-      }
-      saveSync();
-      return null;
-    }
-    SY.rev = res.rev || 0;
-    saveSync();
-    await syncNow(true);
-    if (SY.error && SY.error !== 'offline') return `Connected, but the first sync failed: ${SY.msg || SY.error}`;
-    toast('Google Sheet connected');
-    return null;
-  }
-
-  function syncStatusText() {
-    if (syncing) return { text: 'Syncing…', tone: 'busy' };
-    if (SY.error === 'conflict') return { text: 'The sheet was changed somewhere else', tone: 'bad' };
-    if (SY.error === 'script') return { text: `Sheet error: ${SY.msg || 'unknown'}`, tone: 'bad' };
-    if (isDirty()) {
-      return SY.error === 'offline' || SY.error === 'network' || !navigator.onLine
-        ? { text: 'Waiting for signal. Will sync automatically.', tone: 'wait' }
-        : { text: 'Changes waiting to sync…', tone: 'wait' };
-    }
-    if (!SY.at) return { text: 'Connected', tone: 'good' };
-    const mins = Math.round((Date.now() - SY.at) / 60000);
-    const when = mins < 1 ? 'just now'
-      : mins < 60 ? `${mins} min ago`
-      : ymd(new Date(SY.at)) === todayStr() ? `today at ${new Date(SY.at).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' })}`
-      : fmtDate(ymd(new Date(SY.at)), true);
-    return { text: `Synced ${when}`, tone: 'good' };
-  }
-
-  function renderSyncStatus() {
-    const el = document.getElementById('syncStatus');
-    if (!el) return;
-    const s = syncStatusText();
-    el.textContent = s.text;
-    const dot = document.getElementById('syncDot');
-    if (dot) dot.className = `sync-dot ${s.tone}`;
-    const fix = document.getElementById('syFix');
-    if (fix) fix.hidden = SY.error !== 'conflict';
-  }
-
-  function renderSyncSection(el) {
-    if (!SY.url) {
-      el.innerHTML = `
-        <div class="list-header">Google Sheet Sync</div>
-        <ul class="list">
-          <li class="row input-row"><input id="syUrl" type="url" inputmode="url" placeholder="Paste your Web app URL" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></li>
-          <li class="row link tappable disabled" id="syConnect">Connect</li>
-        </ul>
-        <p class="list-footer">Saves every change to a Google Sheet in your Google Drive automatically, so it’s backed up and you can ask Claude about your progress. One-time setup: <a href="setup.html" target="_blank" rel="noopener">follow these steps</a>.</p>`;
-      const input = $('#syUrl', el);
-      const btn = $('#syConnect', el);
-      input.addEventListener('input', () => btn.classList.toggle('disabled', !validSyncUrl(input.value)));
-      const go = async () => {
-        if (!validSyncUrl(input.value) || btn.classList.contains('busy')) return;
-        input.blur();
-        btn.classList.add('busy');
-        btn.textContent = 'Connecting…';
-        const err = await connectSheet(input.value);
-        btn.classList.remove('busy');
-        btn.textContent = 'Connect';
-        if (err) alert(err);
-        renderSyncSection(el);
-      };
-      btn.addEventListener('click', go);
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-      return;
-    }
-
-    el.innerHTML = `
-      <div class="list-header">Google Sheet Sync</div>
-      <ul class="list">
-        <li class="row"><span class="sync-dot" id="syncDot"></span>
-          <div class="row-main"><div class="row-title">Google Sheet</div><div class="row-sub" id="syncStatus"></div></div></li>
-        <li class="row link tappable" id="syFix" hidden>Fix Sync…</li>
-        <li class="row link tappable" id="sySync">Sync Now</li>
-        ${SY.sheetUrl ? '<li class="row link tappable" id="syOpen">Open Sheet</li>' : ''}
-        <li class="row link tappable" id="syLoad">Load Data From Sheet…</li>
-        <li class="row red tappable" id="syOff">Disconnect</li>
-      </ul>
-      <p class="list-footer">Every change saves to your sheet automatically. With no signal it waits and syncs later. Make changes in the app: edits typed straight into the sheet get overwritten unless you tap Load Data From Sheet first.</p>`;
-    renderSyncStatus();
-    $('#sySync', el).addEventListener('click', async () => {
-      if (SY.error === 'conflict') { await reconcile('The sheet was changed somewhere else'); }
-      else await syncNow(true);
-      renderSyncSection(el);
-    });
-    $('#syFix', el).addEventListener('click', async () => {
-      await reconcile('The sheet was changed somewhere else');
-      renderSyncSection(el);
-    });
-    $('#syLoad', el).addEventListener('click', async () => {
-      await reconcile('Load data from Google Sheet?');
-      renderSyncSection(el);
-    });
-    const open = $('#syOpen', el);
-    if (open) open.addEventListener('click', () => window.open(SY.sheetUrl, '_blank', 'noopener'));
-    $('#syOff', el).addEventListener('click', async () => {
-      const ok = await choose({
-        title: 'Disconnect Google Sheet?',
-        message: 'Your data stays on this iPhone and in the sheet. Changes will stop syncing.',
-        buttons: [{ label: 'Disconnect', value: true, style: 'destructive' }, { label: 'Cancel', value: false, style: 'cancel' }],
-      });
-      if (!ok) return;
-      SY = {};
-      saveSync();
-      renderSyncSection(el);
-      renderHome();
-    });
-  }
-
   /* ================= Large-title collapse ================= */
 
   function watchTitle(scrollEl, titleEl, navEl) {
@@ -1118,24 +803,12 @@
 
   // Refresh "Today"/"Yesterday" labels when the app comes back to the front on a new day.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      if (isDirty()) syncNow(false); // best effort before iOS suspends the app
-      return;
-    }
+    if (document.hidden) return;
     renderHome();
     if (isPushed()) renderDetail();
-    syncNow(false);
   });
 
-  // Auto-sync: when signal comes back, and a gentle retry every minute while changes are waiting.
-  window.addEventListener('online', () => syncNow(false));
-  setInterval(() => {
-    if (isDirty() && SY.error !== 'conflict') syncNow(false);
-    renderSyncStatus();
-  }, 60000);
-
   renderHome();
-  syncNow(false);
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator) {

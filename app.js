@@ -57,6 +57,22 @@
 
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
   const isValid = (d) => isObj(d) && isObj(d.machines) && isObj(d.days) && isObj(d.logs);
+  const round2 = (n) => Math.round(n * 100) / 100;
+  const rOf = (e) => (e && e.r > 0 ? e.r : 0);
+  const setsOf = (e) => (e && Array.isArray(e.sets) && e.sets.length ? e.sets : e ? [{ w: e.w, ...(e.r > 0 ? { r: e.r } : {}) }] : []);
+  const uniformSets = (sets) => sets.every((s) => s.w === sets[0].w && rOf(s) === rOf(sets[0]));
+
+  function syncEntry(entry) {
+    const sets = entry.sets;
+    if (!sets || !sets.length) return;
+    let topW = sets[0].w;
+    for (const s of sets) if (s.w > topW) topW = s.w;
+    let topR = 0;
+    for (const s of sets) if (s.w === topW && rOf(s) > topR) topR = rOf(s);
+    entry.w = round2(topW);
+    if (topR > 0) entry.r = topR;
+    else delete entry.r;
+  }
 
   // Repairs anything odd in saved/imported data so the UI can trust it.
   function normalize(d) {
@@ -75,9 +91,24 @@
       const byDay = new Map();
       for (const e of list) {
         if (e && /^\d{4}-\d{2}-\d{2}$/.test(e.d) && Number.isFinite(Number(e.w))) {
-          const item = { d: e.d, w: Number(e.w) };
+          const item = { d: e.d, w: round2(Number(e.w)) };
           const r = Math.round(Number(e.r));
           if (Number.isFinite(r) && r > 0 && r < 1000) item.r = r;
+          if (Array.isArray(e.sets)) {
+            const sets = [];
+            for (const s of e.sets) {
+              if (s && Number.isFinite(Number(s.w)) && Number(s.w) >= 0) {
+                const si = { w: round2(Number(s.w)) };
+                const sr = Math.round(Number(s.r));
+                if (Number.isFinite(sr) && sr > 0 && sr < 1000) si.r = sr;
+                sets.push(si);
+              }
+            }
+            if (sets.length) {
+              item.sets = sets;
+              syncEntry(item);
+            }
+          }
           byDay.set(e.d, item);
         }
       }
@@ -113,7 +144,6 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const round2 = (n) => Math.round(n * 100) / 100;
   const fmtW = (w) => String(round2(w));
   const uid = () => 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const dayName = (id) => DAYS.find((d) => d.id === id).name;
@@ -136,7 +166,19 @@
   const logsOf = (id) => S.logs[id] || [];
   const lastLog = (id) => { const l = logsOf(id); return l[l.length - 1]; };
   const todayLog = (id) => logsOf(id).find((e) => e.d === todayStr());
-  const rOf = (e) => (e && e.r > 0 ? e.r : 0);
+
+  function fmtSetsSub(sets) {
+    if (sets.length <= 1) return '';
+    if (uniformSets(sets)) return `${fmtW(sets[0].w)}${sets[0].r ? `×${sets[0].r}` : ' kg'} × ${sets.length} sets`;
+    return sets.map((s) => (s.r ? `${fmtW(s.w)}×${s.r}` : `${fmtW(s.w)}kg`)).join(', ');
+  }
+
+  function fmtRowSubVal(e) {
+    const sets = setsOf(e);
+    if (sets.length <= 1) return e.r ? `× ${e.r}` : '';
+    if (uniformSets(sets) && e.r) return `${sets.length} × ${e.r}`;
+    return `${sets.length} sets`;
+  }
   function prevLog(id) {
     const l = logsOf(id), t = todayStr();
     for (let i = l.length - 1; i >= 0; i--) if (l[i].d !== t) return l[i];
@@ -216,7 +258,7 @@
             </div>
             ${logs.length >= 2 ? sparkHtml(logs) : ''}
             <div class="row-value ${isToday ? 'done' : l ? '' : 'none'}">${l
-              ? `<div>${fmtW(l.w)}<small> kg</small></div>${l.r ? `<div class="row-r">× ${l.r}</div>` : ''}`
+              ? (() => { const sv = fmtRowSubVal(l); return `<div>${fmtW(l.w)}<small> kg</small></div>${sv ? `<div class="row-r">${sv}</div>` : ''}`; })()
               : '–'}</div>
             <span class="chev"></span>
             <span class="handle" aria-label="Drag to reorder"></span>
@@ -227,7 +269,7 @@
     const anyLogs = Object.values(S.logs).some((l) => l.length);
     $('#homeFooter').textContent = editing
       ? 'Drag ≡ to reorder. Tap a machine to rename it or change its days. Removing a machine from a day keeps its history.'
-      : anyLogs ? '' : 'Tap a machine, set weight and reps, then tap Log. Tap + to add machines and Edit to reorder them.';
+      : anyLogs ? '' : 'Tap a machine, set weight and reps, then tap Log Set. Tap + to add machines and Edit to reorder them.';
 
     const editBtn = $('#editBtn');
     editBtn.textContent = editing ? 'Done' : 'Edit';
@@ -341,9 +383,16 @@
     histEditing = false;
     chartMetric = 'w';
     chartSel = null;
+    const tl = todayLog(id);
     const last = lastLog(id);
-    curW = last?.w ?? 0;
-    curR = last?.r ?? 0;
+    if (tl) {
+      const s = setsOf(tl).at(-1);
+      curW = s.w;
+      curR = s.r || 0;
+    } else {
+      curW = last?.w ?? 0;
+      curR = last?.r ?? 0;
+    }
     renderDetail();
     $('#detailScroll').scrollTop = 0;
     $('#detailNav').classList.remove('collapsed');
@@ -364,15 +413,29 @@
     const m = S.machines[curId];
     if (!m) return;
     const tl = todayLog(curId);
+    const nextNum = tl ? setsOf(tl).length + 1 : 1;
     const btn = $('#logBtn');
-    if (tl && tl.w === curW && rOf(tl) === curR) {
-      btn.className = 'primary done';
-      btn.innerHTML = `${CHECK_SVG} Logged today`;
-    } else {
-      btn.className = 'primary';
-      const label = curR ? `${fmtW(curW)} kg × ${curR}` : `${fmtW(curW)} kg`;
-      btn.textContent = tl ? `Update today to ${label}` : `Log ${label}`;
-    }
+    btn.className = 'primary';
+    const label = curR ? `${fmtW(curW)} kg × ${curR}` : `${fmtW(curW)} kg`;
+    btn.textContent = `Log Set ${nextNum} · ${label}`;
+  }
+
+  const DEL_X_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+
+  function renderTodaySets() {
+    const wrap = $('#todayWrap');
+    const tl = todayLog(curId);
+    if (!tl) { wrap.innerHTML = ''; return; }
+    const sets = setsOf(tl);
+    wrap.innerHTML = `
+      <div class="list-header"><span>Today</span><span class="today-tag">${sets.length} ${sets.length === 1 ? 'set' : 'sets'}</span></div>
+      <ul class="list">${sets.map((s, i) => `
+        <li class="row set tappable" data-si="${i}">
+          <div class="row-main"><span class="set-num">Set ${i + 1}</span></div>
+          <div class="row-value done">${fmtW(s.w)}<small> kg</small>${s.r ? ` <small>× ${s.r}</small>` : ''}</div>
+          <button class="set-del" data-act="del-set" aria-label="Remove set ${i + 1}">${DEL_X_SVG}</button>
+        </li>`).join('')}
+      </ul>`;
   }
 
   function renderDetail() {
@@ -392,15 +455,23 @@
       ? `− / + step ${fmtW(m.step)} kg · tap numbers to type`
       : 'Tap numbers to type weight and reps';
     renderLogButton();
+    renderTodaySets();
 
     // Stats
     const prev = prevLog(curId);
     if (logs.length) {
       const best = logs.reduce((a, e) => (e.w > a.w || (e.w === a.w && rOf(e) >= rOf(a)) ? e : a), logs[0]);
+      const prevSub = (() => {
+        if (!prev) return 'First session';
+        const ps = setsOf(prev);
+        if (ps.length > 1 && uniformSets(ps) && prev.r) return `${ps.length}×${prev.r} · ${fmtDate(prev.d)}`;
+        if (ps.length > 1) return `${ps.length} sets · ${fmtDate(prev.d)}`;
+        return `${prev.r ? `×${prev.r} · ` : ''}${fmtDate(prev.d)}`;
+      })();
       $('#stats').innerHTML = `
         <div class="stat"><div class="stat-label">Last time</div>
           <div class="stat-val">${prev ? `${fmtW(prev.w)}<small> kg</small>` : '–'}</div>
-          <div class="stat-sub">${prev ? `${prev.r ? `×${prev.r} · ` : ''}${fmtDate(prev.d)}` : 'First session'}</div></div>
+          <div class="stat-sub">${prevSub}</div></div>
         <div class="stat"><div class="stat-label">Best</div>
           <div class="stat-val">${fmtW(best.w)}<small> kg</small></div>
           <div class="stat-sub">${best.r ? `×${best.r} · ` : ''}${fmtDate(best.d)}</div></div>
@@ -430,11 +501,17 @@
             : rDelta
               ? `<span class="delta ${rDelta > 0 ? 'up' : 'down'}">${rDelta > 0 ? '+' : '−'}${Math.abs(rDelta)} ${Math.abs(rDelta) === 1 ? 'rep' : 'reps'}</span>`
               : '';
+          const sets = setsOf(e);
+          const subSets = fmtSetsSub(sets);
+          const sv = fmtRowSubVal(e);
           return `<li class="row hist" data-d="${e.d}">
             <button class="del-btn" data-act="del" aria-label="Delete ${fmtDate(e.d, true)}"></button>
-            <div class="row-main"><div class="row-title">${fmtDate(e.d, true)}</div></div>
+            <div class="row-main">
+              <div class="row-title">${fmtDate(e.d, true)}</div>
+              ${subSets ? `<div class="row-sub">${subSets}</div>` : ''}
+            </div>
             ${badge}
-            <div class="row-value"><div>${fmtW(e.w)}<small> kg</small></div>${e.r ? `<div class="row-r">× ${e.r}</div>` : ''}</div>
+            <div class="row-value"><div>${fmtW(e.w)}<small> kg</small></div>${sv ? `<div class="row-r">${sv}</div>` : ''}</div>
           </li>`;
         }).join('')
       : '<li class="empty">Nothing logged yet.</li>';
@@ -495,8 +572,9 @@
       return `<circle cx="${x(i).toFixed(1)}" cy="${y(val(p)).toFixed(1)}" r="${active ? 4.8 : 3}" fill="var(--blue)" stroke="var(--cell)" stroke-width="2"/>`;
     }).join('');
     const sel = chartSel !== null ? pts[chartSel] : null;
+    const selSets = sel ? setsOf(sel) : [];
     const topLeft = sel
-      ? `<span class="chart-readout">${fmtDate(sel.d)} · ${fmtW(sel.w)} kg${sel.r ? ` × ${sel.r}` : ''}</span>`
+      ? `<span class="chart-readout">${fmtDate(sel.d)} · ${selSets.length > 1 ? fmtSetsSub(selSets) : `${fmtW(sel.w)} kg${sel.r ? ` × ${sel.r}` : ''}`}</span>`
       : '<span>Progress</span>';
     const topRight = hasReps
       ? `<div class="chart-tabs" role="tablist" aria-label="Chart metric"><button type="button" class="${chartMetric === 'w' ? 'on' : ''}" data-metric="w">kg</button><button type="button" class="${chartMetric === 'r' ? 'on' : ''}" data-metric="r">reps</button></div>`
@@ -590,22 +668,63 @@
     repsInput.blur();
     const logs = S.logs[curId] || (S.logs[curId] = []);
     const t = todayStr();
-    const existing = logs.find((e) => e.d === t);
-    if (existing && existing.w === curW && rOf(existing) === curR) return;
+    let existing = logs.find((e) => e.d === t);
+    const setItem = { w: curW };
+    if (curR) setItem.r = curR;
     if (existing) {
-      existing.w = curW;
-      if (curR) existing.r = curR;
-      else delete existing.r;
+      const sets = setsOf(existing);
+      sets.push(setItem);
+      existing.sets = sets;
+      syncEntry(existing);
     } else {
-      const entry = { d: t, w: curW };
-      if (curR) entry.r = curR;
-      logs.push(entry);
+      existing = { d: t, w: curW, ...(curR ? { r: curR } : {}), sets: [setItem] };
+      logs.push(existing);
     }
+    const n = existing.sets.length;
     save();
     haptic();
     renderDetail();
     const label = curR ? `${fmtW(curW)} kg × ${curR}` : `${fmtW(curW)} kg`;
-    toast(`${existing ? 'Updated' : 'Logged'} ${label}`);
+    toast(`Set ${n}: ${label}`);
+  });
+
+  $('#todayWrap').addEventListener('click', (e) => {
+    const li = e.target.closest('li.set');
+    if (!li) return;
+    const si = Number(li.dataset.si);
+    const id = curId;
+    const logs = logsOf(id);
+    const t = todayStr();
+    const entry = logs.find((x) => x.d === t);
+    if (!entry) return;
+    const sets = setsOf(entry);
+    if (e.target.closest('[data-act=del-set]')) {
+      const snapshot = JSON.stringify(S.logs[id]);
+      sets.splice(si, 1);
+      if (sets.length) {
+        entry.sets = sets;
+        syncEntry(entry);
+      } else {
+        const idx = logs.indexOf(entry);
+        if (idx >= 0) logs.splice(idx, 1);
+        if (!logs.length) delete S.logs[id];
+      }
+      save();
+      haptic();
+      renderDetail();
+      toast(`Removed Set ${si + 1}`, 'Undo', () => {
+        S.logs[id] = JSON.parse(snapshot);
+        save();
+        if (curId === id) renderDetail();
+      });
+      return;
+    }
+    const s = sets[si];
+    if (s) {
+      haptic();
+      setW(s.w);
+      setR(s.r || 0);
+    }
   });
 
   $('#histEditBtn').addEventListener('click', () => { histEditing = !histEditing; renderDetail(); });

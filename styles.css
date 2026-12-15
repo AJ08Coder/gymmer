@@ -457,6 +457,24 @@ body.swiping .view, body.swiping #home::after { transition: none; }
 .primary.done { background: var(--green-fill); color: var(--green); }
 .primary svg { width: 18px; height: 18px; }
 
+#todayWrap:empty { display: none; }
+#todayWrap .list-header { padding-top: 18px; }
+.today-tag { color: var(--green); font-weight: 600; }
+.row.set { min-height: 44px; padding-right: 10px; }
+.set-num { font-weight: 500; color: var(--label2); }
+.set-del {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--label3);
+  transition: background 0.15s, color 0.15s;
+}
+.set-del:active { background: var(--fill); color: var(--red); transition: none; }
+.set-del svg { width: 14px; height: 14px; }
+
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 22px var(--gutter) 0; }
 .stats:empty { display: none; }
 .stat { min-width: 0; padding: 10px 12px; border-radius: 12px; background: var(--cell); }

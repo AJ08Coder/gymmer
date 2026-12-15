@@ -62,6 +62,7 @@
       <div class="scroll" id="detailScroll">
         <div class="inner">
           <h1 class="large-title" id="detailTitle"></h1>
+          <button class="setting-pill" id="settingPill" hidden></button>
 
           <div class="weight-card">
             <button class="round-btn" id="minusBtn" aria-label="Less weight">
@@ -92,6 +93,11 @@
 
           <button class="primary" id="logBtn"></button>
           <div id="todayWrap"></div>
+          <ul class="list note-card">
+            <li class="row input-row">
+              <input id="noteInput" type="text" placeholder="Note (optional)" maxlength="140" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" aria-label="Session note">
+            </li>
+          </ul>
 
           <div class="stats" id="stats"></div>
           <div id="chartWrap"></div>

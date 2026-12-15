@@ -80,6 +80,8 @@
       if (!isObj(m) || typeof m.name !== 'string') { delete d.machines[id]; continue; }
       m.id = id;
       m.step = Number(m.step) > 0 ? Number(m.step) : 2.5;
+      if (typeof m.setting === 'string' && m.setting.trim()) m.setting = m.setting.trim().slice(0, 80);
+      else delete m.setting;
     }
     for (const day of DAYS) {
       const arr = Array.isArray(d.days[day.id]) ? d.days[day.id] : [];
@@ -94,6 +96,7 @@
           const item = { d: e.d, w: round2(Number(e.w)) };
           const r = Math.round(Number(e.r));
           if (Number.isFinite(r) && r > 0 && r < 1000) item.r = r;
+          if (typeof e.note === 'string' && e.note.trim()) item.note = e.note.trim().slice(0, 140);
           if (Array.isArray(e.sets)) {
             const sets = [];
             for (const s of e.sets) {
@@ -373,6 +376,7 @@
   let curId = null;
   let curW = 0;
   let curR = 0;
+  let curNote = '';
   let chartMetric = 'w';
   let chartSel = null;
   let histEditing = false;
@@ -389,9 +393,11 @@
       const s = setsOf(tl).at(-1);
       curW = s.w;
       curR = s.r || 0;
+      curNote = tl.note || '';
     } else {
       curW = last?.w ?? 0;
       curR = last?.r ?? 0;
+      curNote = '';
     }
     renderDetail();
     $('#detailScroll').scrollTop = 0;
@@ -421,6 +427,7 @@
   }
 
   const DEL_X_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+  const SLIDER_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 5h12M2 11h12"/><circle cx="6" cy="5" r="1.7" fill="var(--bg)"/><circle cx="10.5" cy="11" r="1.7" fill="var(--bg)"/></svg>';
 
   function renderTodaySets() {
     const wrap = $('#todayWrap');
@@ -441,7 +448,17 @@
   function renderDetail() {
     const m = S.machines[curId];
     if (!m) { closeDetail(); return; }
-    $('#detailTitle').textContent = m.name;
+    const titleEl = $('#detailTitle');
+    titleEl.textContent = m.name;
+    titleEl.classList.toggle('has-sub', Boolean(m.setting));
+    const pill = $('#settingPill');
+    if (m.setting) {
+      pill.hidden = false;
+      pill.innerHTML = `${SLIDER_SVG}<span>${esc(m.setting)}</span>`;
+    } else {
+      pill.hidden = true;
+      pill.innerHTML = '';
+    }
     $('#detailNavTitle').textContent = m.name;
     $('#backLabel').textContent = dayName(S.day);
 
@@ -449,6 +466,12 @@
     if (document.activeElement !== inp) inp.value = fmtW(curW);
     const rInp = $('#repsInput');
     if (document.activeElement !== rInp) rInp.value = curR ? String(curR) : '';
+    const nInp = $('#noteInput');
+    if (document.activeElement !== nInp) {
+      const tl = todayLog(curId);
+      if (tl) curNote = tl.note || '';
+      nInp.value = curNote;
+    }
 
     const logs = logsOf(curId);
     $('#weightHint').textContent = logs.length
@@ -509,6 +532,7 @@
             <div class="row-main">
               <div class="row-title">${fmtDate(e.d, true)}</div>
               ${subSets ? `<div class="row-sub">${subSets}</div>` : ''}
+              ${e.note ? `<div class="row-note">${esc(e.note)}</div>` : ''}
             </div>
             ${badge}
             <div class="row-value"><div>${fmtW(e.w)}<small> kg</small></div>${sv ? `<div class="row-r">${sv}</div>` : ''}</div>
@@ -663,9 +687,26 @@
     renderChart();
   });
 
+  const noteInput = $('#noteInput');
+  noteInput.addEventListener('input', () => {
+    curNote = noteInput.value.trim();
+    const tl = todayLog(curId);
+    if (tl) {
+      if (curNote) tl.note = curNote;
+      else delete tl.note;
+      save();
+    }
+  });
+  noteInput.addEventListener('blur', () => {
+    noteInput.value = curNote;
+    if (todayLog(curId)) renderDetail();
+  });
+  noteInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') noteInput.blur(); });
+
   $('#logBtn').addEventListener('click', () => {
     weightInput.blur();
     repsInput.blur();
+    noteInput.blur();
     const logs = S.logs[curId] || (S.logs[curId] = []);
     const t = todayStr();
     let existing = logs.find((e) => e.d === t);
@@ -675,9 +716,11 @@
       const sets = setsOf(existing);
       sets.push(setItem);
       existing.sets = sets;
+      if (curNote) existing.note = curNote;
+      else delete existing.note;
       syncEntry(existing);
     } else {
-      existing = { d: t, w: curW, ...(curR ? { r: curR } : {}), sets: [setItem] };
+      existing = { d: t, w: curW, ...(curR ? { r: curR } : {}), ...(curNote ? { note: curNote } : {}), sets: [setItem] };
       logs.push(existing);
     }
     const n = existing.sets.length;
@@ -708,6 +751,7 @@
         const idx = logs.indexOf(entry);
         if (idx >= 0) logs.splice(idx, 1);
         if (!logs.length) delete S.logs[id];
+        curNote = '';
       }
       save();
       haptic();
@@ -715,7 +759,10 @@
       toast(`Removed Set ${si + 1}`, 'Undo', () => {
         S.logs[id] = JSON.parse(snapshot);
         save();
-        if (curId === id) renderDetail();
+        if (curId === id) {
+          curNote = todayLog(id)?.note || '';
+          renderDetail();
+        }
       });
       return;
     }
@@ -737,6 +784,7 @@
     if (idx < 0) return;
     const [removed] = logs.splice(idx, 1);
     if (!logs.length) { delete S.logs[id]; histEditing = false; }
+    if (d === todayStr()) curNote = '';
     save();
     renderDetail();
     toast(`Deleted ${fmtDate(d, true)}`, 'Undo', () => {
@@ -744,12 +792,16 @@
       l.push(removed);
       l.sort((a, b) => (a.d < b.d ? -1 : 1));
       save();
-      if (curId === id) renderDetail();
+      if (curId === id) {
+        curNote = todayLog(id)?.note || '';
+        renderDetail();
+      }
     });
   });
 
   $('#backBtn').addEventListener('click', closeDetail);
   $('#machineEditBtn').addEventListener('click', () => openMachineSheet(curId));
+  $('#settingPill').addEventListener('click', () => openMachineSheet(curId, true));
 
   // Swipe from the left edge to go back, like a native app
   (() => {
@@ -831,11 +883,12 @@
     return api;
   }
 
-  function openMachineSheet(id) {
+  function openMachineSheet(id, focusSetting = false) {
     const isNew = !id;
     const m = id ? S.machines[id] : null;
     const draft = {
       name: m ? m.name : '',
+      setting: m && m.setting ? m.setting : '',
       step: m ? m.step : 5,
       days: new Set(isNew ? [S.day] : daysWith(id).map((d) => d.id)),
     };
@@ -847,14 +900,17 @@
       action: isNew ? 'Add' : 'Save',
       onAction() {
         const name = draft.name.trim();
+        const setting = draft.setting.trim();
         if (!name || !draft.days.size) return false;
         let mid = id;
         if (isNew) {
           mid = uid();
-          S.machines[mid] = { id: mid, name, step: draft.step };
+          S.machines[mid] = { id: mid, name, step: draft.step, ...(setting ? { setting } : {}) };
         } else {
           m.name = name;
           m.step = draft.step;
+          if (setting) m.setting = setting;
+          else delete m.setting;
         }
         for (const d of DAYS) {
           const arr = S.days[d.id];
@@ -874,9 +930,14 @@
           : [];
         body.innerHTML = `
           <div class="gap"></div>
-          <ul class="list"><li class="row input-row">
-            <input id="mName" type="text" placeholder="Machine name" maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(draft.name)}">
-          </li></ul>
+          <ul class="list">
+            <li class="row input-row">
+              <input id="mName" type="text" placeholder="Machine name" maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(draft.name)}">
+            </li>
+            <li class="row input-row">
+              <input id="mSetting" type="text" placeholder="Setting (optional, e.g. Seat 4, Pad 6)" maxlength="80" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" value="${esc(draft.setting)}">
+            </li>
+          </ul>
           <div class="list-header">Weight step (kg)</div>
           <div class="segmented" id="mStep"></div>
           <p class="list-footer">How much − and + change the weight. Big pin-stack machines usually go up in 5 kg plates; cables and small machines often 2.5 kg.</p>
@@ -905,6 +966,9 @@
         const nameInput = $('#mName', body);
         nameInput.addEventListener('input', () => { draft.name = nameInput.value; validate(); });
         nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameInput.blur(); });
+        const settingInput = $('#mSetting', body);
+        settingInput.addEventListener('input', () => { draft.setting = settingInput.value; });
+        settingInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') settingInput.blur(); });
 
         const seg = $('#mStep', body);
         const drawSteps = () => renderSegmented(seg, steps.map(fmtW), steps.indexOf(draft.step), 'step');
@@ -956,7 +1020,8 @@
         }
 
         validate();
-        if (isNew) setTimeout(() => nameInput.focus(), 500);
+        if (focusSetting) setTimeout(() => settingInput.focus(), 500);
+        else if (isNew) setTimeout(() => nameInput.focus(), 500);
       },
     });
   }

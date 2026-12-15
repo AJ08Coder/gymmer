@@ -281,6 +281,7 @@ body.swiping .view, body.swiping #home::after { transition: none; }
 .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-sub { margin-top: 1px; font-size: 15px; letter-spacing: -0.24px; color: var(--label2); }
 .row-value {
+  text-align: right;
   white-space: nowrap;
   font-family: var(--rounded);
   font-weight: 600;
@@ -288,9 +289,12 @@ body.swiping .view, body.swiping #home::after { transition: none; }
 }
 .row-value small { font-size: 13px; font-weight: 500; color: var(--label2); }
 .row-value.done { color: var(--green); }
-.row-value.done small { color: inherit; opacity: 0.8; }
+.row-value.done small, .row-value.done .row-r { color: inherit; opacity: 0.8; }
 .row-value.none { color: var(--label3); font-weight: 400; }
-.row.machine { min-height: 60px; }
+.row-r { margin-top: 1px; font-size: 13px; font-weight: 500; color: var(--label2); }
+.spark { flex: none; display: block; width: 44px; height: 22px; overflow: visible; }
+.editing .spark { display: none; }
+.row.machine { min-height: 60px; gap: 10px; }
 .row.link { color: var(--blue); }
 .row.danger { color: var(--red); justify-content: center; }
 .empty { padding: 26px 16px; text-align: center; font-size: 15px; color: var(--label2); }
@@ -395,7 +399,45 @@ body.swiping .view, body.swiping #home::after { transition: none; }
 }
 #weightInput:focus { background: var(--fill); }
 .unit { margin-top: 2px; font: 600 15px var(--rounded); color: var(--label2); letter-spacing: 0; }
-.weight-hint { grid-column: 1 / -1; margin: 0; font-size: 13px; letter-spacing: -0.08px; color: var(--label2); text-align: center; }
+.round-btn.sm { width: 44px; height: 44px; }
+.round-btn.sm svg { width: 20px; height: 20px; }
+.card-sep {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  height: 1px;
+  margin: 4px 0 2px;
+  background: var(--sep);
+  transform: scaleY(0.5);
+}
+.reps-row {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  display: grid;
+  grid-template-columns: 64px 1fr 64px;
+  align-items: center;
+  justify-items: center;
+}
+.reps-field { display: flex; flex-direction: column; align-items: center; min-width: 0; width: 100%; }
+#repsInput {
+  width: 100%;
+  max-width: 120px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 10px;
+  outline: 0;
+  background: none;
+  color: var(--label);
+  caret-color: var(--blue);
+  text-align: center;
+  font: 700 32px/1.1 var(--rounded);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.5px;
+  transition: background 0.2s;
+}
+#repsInput:focus { background: var(--fill); }
+#repsInput::placeholder { color: var(--label3); font-weight: 500; }
+.reps-field .unit { margin-top: 1px; font-size: 13px; }
+.weight-hint { grid-column: 1 / -1; margin: 2px 0 0; font-size: 13px; letter-spacing: -0.08px; color: var(--label2); text-align: center; }
 
 .primary {
   display: flex;
@@ -424,10 +466,15 @@ body.swiping .view, body.swiping #home::after { transition: none; }
 .stat-sub { font-size: 12px; letter-spacing: 0; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .chart-card { margin: 10px var(--gutter) 0; padding: 12px 14px 10px; border-radius: 12px; background: var(--cell); }
-.chart-card svg { display: block; width: 100%; overflow: visible; }
-.chart-top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--label2); text-transform: uppercase; letter-spacing: 0; margin-bottom: 6px; }
+.chart-card svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; cursor: pointer; }
+.chart-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 24px; font-size: 12px; font-weight: 600; color: var(--label2); text-transform: uppercase; letter-spacing: 0; margin-bottom: 6px; }
+.chart-top .chart-readout { color: var(--label); font-variant-numeric: tabular-nums; text-transform: none; font-size: 13px; letter-spacing: -0.08px; }
+.chart-tabs { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--fill); }
+.chart-tabs button { padding: 2px 8px; border-radius: 5px; font-size: 11px; font-weight: 600; text-transform: none; color: var(--label2); }
+.chart-tabs button.on { background: var(--seg-thumb); color: var(--label); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 .chart-card .ax { fill: var(--label2); font-size: 11px; font-family: -apple-system, system-ui, sans-serif; letter-spacing: 0; }
 .chart-card .grid { stroke: var(--sep); stroke-width: 0.5; }
+.chart-card .sel-guide { stroke: var(--blue); stroke-width: 1; stroke-dasharray: 2 2; opacity: 0.6; }
 
 .delta {
   padding: 2px 7px;

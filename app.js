@@ -74,7 +74,12 @@
       if (!d.machines[id] || !Array.isArray(list)) { delete d.logs[id]; continue; }
       const byDay = new Map();
       for (const e of list) {
-        if (e && /^\d{4}-\d{2}-\d{2}$/.test(e.d) && Number.isFinite(Number(e.w))) byDay.set(e.d, { d: e.d, w: Number(e.w) });
+        if (e && /^\d{4}-\d{2}-\d{2}$/.test(e.d) && Number.isFinite(Number(e.w))) {
+          const item = { d: e.d, w: Number(e.w) };
+          const r = Math.round(Number(e.r));
+          if (Number.isFinite(r) && r > 0 && r < 1000) item.r = r;
+          byDay.set(e.d, item);
+        }
       }
       d.logs[id] = [...byDay.values()].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
     }
@@ -131,6 +136,7 @@
   const logsOf = (id) => S.logs[id] || [];
   const lastLog = (id) => { const l = logsOf(id); return l[l.length - 1]; };
   const todayLog = (id) => logsOf(id).find((e) => e.d === todayStr());
+  const rOf = (e) => (e && e.r > 0 ? e.r : 0);
   function prevLog(id) {
     const l = logsOf(id), t = todayStr();
     for (let i = l.length - 1; i >= 0; i--) if (l[i].d !== t) return l[i];
@@ -199,7 +205,8 @@
     list.innerHTML = ids.length
       ? ids.map((id) => {
           const m = S.machines[id];
-          const l = lastLog(id);
+          const logs = logsOf(id);
+          const l = logs[logs.length - 1];
           const isToday = l && l.d === t;
           return `<li class="row machine tappable" data-id="${id}">
             <button class="del-btn" data-act="remove" aria-label="Remove ${esc(m.name)} from ${esc(name)}"></button>
@@ -207,7 +214,10 @@
               <div class="row-title">${esc(m.name)}</div>
               <div class="row-sub">${l ? (isToday ? 'Done today' : fmtDate(l.d)) : 'Not done yet'}</div>
             </div>
-            <div class="row-value ${isToday ? 'done' : l ? '' : 'none'}">${l ? `${fmtW(l.w)}<small> kg</small>` : '–'}</div>
+            ${logs.length >= 2 ? sparkHtml(logs) : ''}
+            <div class="row-value ${isToday ? 'done' : l ? '' : 'none'}">${l
+              ? `<div>${fmtW(l.w)}<small> kg</small></div>${l.r ? `<div class="row-r">× ${l.r}</div>` : ''}`
+              : '–'}</div>
             <span class="chev"></span>
             <span class="handle" aria-label="Drag to reorder"></span>
           </li>`;
@@ -217,7 +227,7 @@
     const anyLogs = Object.values(S.logs).some((l) => l.length);
     $('#homeFooter').textContent = editing
       ? 'Drag ≡ to reorder. Tap a machine to rename it or change its days. Removing a machine from a day keeps its history.'
-      : anyLogs ? '' : 'Tap a machine, set the weight, then tap Log. Tap + to add machines and Edit to reorder them.';
+      : anyLogs ? '' : 'Tap a machine, set weight and reps, then tap Log. Tap + to add machines and Edit to reorder them.';
 
     const editBtn = $('#editBtn');
     editBtn.textContent = editing ? 'Done' : 'Edit';
@@ -320,13 +330,20 @@
 
   let curId = null;
   let curW = 0;
+  let curR = 0;
+  let chartMetric = 'w';
+  let chartSel = null;
   let histEditing = false;
   const isPushed = () => document.body.classList.contains('pushed');
 
   function openDetail(id) {
     curId = id;
     histEditing = false;
-    curW = lastLog(id)?.w ?? 0;
+    chartMetric = 'w';
+    chartSel = null;
+    const last = lastLog(id);
+    curW = last?.w ?? 0;
+    curR = last?.r ?? 0;
     renderDetail();
     $('#detailScroll').scrollTop = 0;
     $('#detailNav').classList.remove('collapsed');
@@ -348,12 +365,13 @@
     if (!m) return;
     const tl = todayLog(curId);
     const btn = $('#logBtn');
-    if (tl && tl.w === curW) {
+    if (tl && tl.w === curW && rOf(tl) === curR) {
       btn.className = 'primary done';
       btn.innerHTML = `${CHECK_SVG} Logged today`;
     } else {
       btn.className = 'primary';
-      btn.textContent = tl ? `Update today to ${fmtW(curW)} kg` : `Log ${fmtW(curW)} kg`;
+      const label = curR ? `${fmtW(curW)} kg × ${curR}` : `${fmtW(curW)} kg`;
+      btn.textContent = tl ? `Update today to ${label}` : `Log ${label}`;
     }
   }
 
@@ -366,24 +384,26 @@
 
     const inp = $('#weightInput');
     if (document.activeElement !== inp) inp.value = fmtW(curW);
+    const rInp = $('#repsInput');
+    if (document.activeElement !== rInp) rInp.value = curR ? String(curR) : '';
 
     const logs = logsOf(curId);
     $('#weightHint').textContent = logs.length
-      ? `− / + change by ${fmtW(m.step)} kg · tap the number to type`
-      : 'Tap the number to type your weight';
+      ? `− / + step ${fmtW(m.step)} kg · tap numbers to type`
+      : 'Tap numbers to type weight and reps';
     renderLogButton();
 
     // Stats
     const prev = prevLog(curId);
     if (logs.length) {
-      const best = logs.reduce((a, e) => (e.w >= a.w ? e : a), logs[0]);
+      const best = logs.reduce((a, e) => (e.w > a.w || (e.w === a.w && rOf(e) >= rOf(a)) ? e : a), logs[0]);
       $('#stats').innerHTML = `
         <div class="stat"><div class="stat-label">Last time</div>
           <div class="stat-val">${prev ? `${fmtW(prev.w)}<small> kg</small>` : '–'}</div>
-          <div class="stat-sub">${prev ? fmtDate(prev.d) : 'First session'}</div></div>
+          <div class="stat-sub">${prev ? `${prev.r ? `×${prev.r} · ` : ''}${fmtDate(prev.d)}` : 'First session'}</div></div>
         <div class="stat"><div class="stat-label">Best</div>
           <div class="stat-val">${fmtW(best.w)}<small> kg</small></div>
-          <div class="stat-sub">${fmtDate(best.d)}</div></div>
+          <div class="stat-sub">${best.r ? `×${best.r} · ` : ''}${fmtDate(best.d)}</div></div>
         <div class="stat"><div class="stat-label">Sessions</div>
           <div class="stat-val">${logs.length}</div>
           <div class="stat-sub">since ${fmtDate(logs[0].d)}</div></div>`;
@@ -392,50 +412,106 @@
     }
 
     // Chart
-    const wrap = $('#chartWrap');
-    wrap.innerHTML = logs.length >= 2 ? chartHtml(logs, wrap.clientWidth || 340) : '';
+    renderChart();
 
     // History (newest first)
-    const rows = logs.map((e, i) => ({ e, delta: i ? round2(e.w - logs[i - 1].w) : 0 })).reverse();
+    const rows = logs.map((e, i) => {
+      const prevE = i ? logs[i - 1] : null;
+      const wDelta = prevE ? round2(e.w - prevE.w) : 0;
+      const rDelta = !wDelta && prevE && e.r && prevE.r ? e.r - prevE.r : 0;
+      return { e, wDelta, rDelta };
+    }).reverse();
     const list = $('#historyList');
     list.classList.toggle('editing', histEditing);
     list.innerHTML = rows.length
-      ? rows.map(({ e, delta }) => `<li class="row hist" data-d="${e.d}">
-          <button class="del-btn" data-act="del" aria-label="Delete ${fmtDate(e.d, true)}"></button>
-          <div class="row-main"><div class="row-title">${fmtDate(e.d, true)}</div></div>
-          ${delta ? `<span class="delta ${delta > 0 ? 'up' : 'down'}">${delta > 0 ? '+' : '−'}${fmtW(Math.abs(delta))}</span>` : ''}
-          <div class="row-value">${fmtW(e.w)}<small> kg</small></div>
-        </li>`).join('')
+      ? rows.map(({ e, wDelta, rDelta }) => {
+          const badge = wDelta
+            ? `<span class="delta ${wDelta > 0 ? 'up' : 'down'}">${wDelta > 0 ? '+' : '−'}${fmtW(Math.abs(wDelta))}</span>`
+            : rDelta
+              ? `<span class="delta ${rDelta > 0 ? 'up' : 'down'}">${rDelta > 0 ? '+' : '−'}${Math.abs(rDelta)} ${Math.abs(rDelta) === 1 ? 'rep' : 'reps'}</span>`
+              : '';
+          return `<li class="row hist" data-d="${e.d}">
+            <button class="del-btn" data-act="del" aria-label="Delete ${fmtDate(e.d, true)}"></button>
+            <div class="row-main"><div class="row-title">${fmtDate(e.d, true)}</div></div>
+            ${badge}
+            <div class="row-value"><div>${fmtW(e.w)}<small> kg</small></div>${e.r ? `<div class="row-r">× ${e.r}</div>` : ''}</div>
+          </li>`;
+        }).join('')
       : '<li class="empty">Nothing logged yet.</li>';
     const hb = $('#histEditBtn');
     hb.hidden = !rows.length;
     hb.textContent = histEditing ? 'Done' : 'Edit';
   }
 
+  function sparkHtml(all) {
+    const pts = all.slice(-12);
+    const W = 44, H = 22, px = 3, py = 3;
+    const ws = pts.map((p) => p.w);
+    const lo = Math.min(...ws), hi = Math.max(...ws);
+    const x = (i) => px + (i / (pts.length - 1)) * (W - 2 * px);
+    const y = (w) => (hi === lo ? H / 2 : py + (1 - (w - lo) / (hi - lo)) * (H - 2 * py));
+    const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.w).toFixed(1)}`).join(' ');
+    const area = `${line} L${x(pts.length - 1).toFixed(1)} ${H - py} L${x(0).toFixed(1)} ${H - py} Z`;
+    const last = pts.length - 1;
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">
+      <path d="${area}" fill="var(--blue)" fill-opacity="0.14"/>
+      <path d="${line}" fill="none" stroke="var(--blue)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${x(last).toFixed(1)}" cy="${y(pts[last].w).toFixed(1)}" r="2.6" fill="var(--blue)" stroke="var(--cell)" stroke-width="1.2"/>
+    </svg>`;
+  }
+
+  function renderChart() {
+    const wrap = $('#chartWrap');
+    const logs = logsOf(curId);
+    wrap.innerHTML = logs.length >= 2 ? chartHtml(logs, wrap.clientWidth || 340) : '';
+  }
+
   function chartHtml(all, width) {
-    const pts = all.slice(-24);
+    const repCount = all.filter((e) => e.r > 0).length;
+    const hasReps = repCount >= 2;
+    if (!hasReps && chartMetric === 'r') chartMetric = 'w';
+    const src = chartMetric === 'r' ? all.filter((e) => e.r > 0) : all;
+    const pts = src.slice(-24);
+    if (chartSel !== null && chartSel >= pts.length) chartSel = null;
     const W = Math.max(200, width - 28);
     const H = 130;
     const pad = { l: 4, r: 34, t: 8, b: 20 };
-    const ws = pts.map((p) => p.w);
-    let lo = Math.min(...ws), hi = Math.max(...ws);
-    if (hi === lo) { hi += 5; lo = Math.max(0, lo - 5); }
+    const val = (p) => (chartMetric === 'r' ? p.r : p.w);
+    const fmtVal = (v) => (chartMetric === 'r' ? String(Math.round(v)) : fmtW(v));
+    const vs = pts.map(val);
+    let lo = Math.min(...vs), hi = Math.max(...vs);
+    if (hi === lo) {
+      const bump = chartMetric === 'r' ? 2 : 5;
+      hi += bump;
+      lo = Math.max(0, lo - bump);
+    }
     const x = (i) => pad.l + (i / (pts.length - 1)) * (W - pad.l - pad.r);
-    const y = (w) => pad.t + (1 - (w - lo) / (hi - lo)) * (H - pad.t - pad.b);
-    const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.w).toFixed(1)}`).join(' ');
+    const y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
+    const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(val(p)).toFixed(1)}`).join(' ');
     const base = H - pad.b;
     const area = `${line} L${x(pts.length - 1).toFixed(1)} ${base} L${x(0).toFixed(1)} ${base} Z`;
-    const dots = pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.w).toFixed(1)}" r="${i === pts.length - 1 ? 4.5 : 3}" fill="var(--blue)" stroke="var(--cell)" stroke-width="2"/>`).join('');
+    const dots = pts.map((p, i) => {
+      const active = chartSel === i || (chartSel === null && i === pts.length - 1);
+      return `<circle cx="${x(i).toFixed(1)}" cy="${y(val(p)).toFixed(1)}" r="${active ? 4.8 : 3}" fill="var(--blue)" stroke="var(--cell)" stroke-width="2"/>`;
+    }).join('');
+    const sel = chartSel !== null ? pts[chartSel] : null;
+    const topLeft = sel
+      ? `<span class="chart-readout">${fmtDate(sel.d)} · ${fmtW(sel.w)} kg${sel.r ? ` × ${sel.r}` : ''}</span>`
+      : '<span>Progress</span>';
+    const topRight = hasReps
+      ? `<div class="chart-tabs" role="tablist" aria-label="Chart metric"><button type="button" class="${chartMetric === 'w' ? 'on' : ''}" data-metric="w">kg</button><button type="button" class="${chartMetric === 'r' ? 'on' : ''}" data-metric="r">reps</button></div>`
+      : `<span>${pts.length < src.length ? `Last ${pts.length}` : `${pts.length} sessions`}</span>`;
     return `<div class="chart-card">
-      <div class="chart-top"><span>Progress</span><span>${pts.length < all.length ? `Last ${pts.length}` : `${pts.length} sessions`}</span></div>
-      <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Weight over time">
+      <div class="chart-top">${topLeft}${topRight}</div>
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-pad-l="${pad.l}" data-plot-w="${W - pad.l - pad.r}" data-w="${W}" data-n="${pts.length}" role="img" aria-label="${chartMetric === 'r' ? 'Reps over time' : 'Weight over time'}">
         <defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stop-color="var(--blue)" stop-opacity=".28"/><stop offset="1" stop-color="var(--blue)" stop-opacity="0"/>
         </linearGradient></defs>
         <line class="grid" x1="${pad.l}" x2="${W - pad.r}" y1="${y(hi)}" y2="${y(hi)}"/>
         <line class="grid" x1="${pad.l}" x2="${W - pad.r}" y1="${y(lo)}" y2="${y(lo)}"/>
-        <text class="ax" x="${W}" y="${y(hi) + 4}" text-anchor="end">${fmtW(hi)}</text>
-        <text class="ax" x="${W}" y="${y(lo) + 4}" text-anchor="end">${fmtW(lo)}</text>
+        <text class="ax" x="${W}" y="${y(hi) + 4}" text-anchor="end">${fmtVal(hi)}</text>
+        <text class="ax" x="${W}" y="${y(lo) + 4}" text-anchor="end">${fmtVal(lo)}</text>
+        ${sel ? `<line class="sel-guide" x1="${x(chartSel).toFixed(1)}" x2="${x(chartSel).toFixed(1)}" y1="${pad.t}" y2="${base}"/>` : ''}
         <path d="${area}" fill="url(#cg)"/>
         <path d="${line}" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
         ${dots}
@@ -450,8 +526,16 @@
     renderLogButton();
   }
 
+  function setR(r) {
+    curR = Math.max(0, Math.min(999, Math.round(r)));
+    $('#repsInput').value = curR ? String(curR) : '';
+    renderLogButton();
+  }
+
   $('#minusBtn').addEventListener('click', () => { haptic(); setW(curW - S.machines[curId].step); });
   $('#plusBtn').addEventListener('click', () => { haptic(); setW(curW + S.machines[curId].step); });
+  $('#repsMinusBtn').addEventListener('click', () => { haptic(); setR(curR - 1); });
+  $('#repsPlusBtn').addEventListener('click', () => { haptic(); setR(curR === 0 ? 10 : curR + 1); });
 
   const weightInput = $('#weightInput');
   weightInput.addEventListener('focus', () => setTimeout(() => weightInput.select(), 0));
@@ -462,18 +546,66 @@
   weightInput.addEventListener('blur', () => { weightInput.value = fmtW(curW); });
   weightInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') weightInput.blur(); });
 
+  const repsInput = $('#repsInput');
+  repsInput.addEventListener('focus', () => setTimeout(() => repsInput.select(), 0));
+  repsInput.addEventListener('input', () => {
+    const raw = repsInput.value.trim();
+    if (!raw) { curR = 0; renderLogButton(); return; }
+    const v = parseInt(raw, 10);
+    if (Number.isFinite(v) && v >= 0 && v < 1000) { curR = v; renderLogButton(); }
+  });
+  repsInput.addEventListener('blur', () => { repsInput.value = curR ? String(curR) : ''; });
+  repsInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') repsInput.blur(); });
+
+  $('#chartWrap').addEventListener('click', (e) => {
+    const tab = e.target.closest('button[data-metric]');
+    if (tab) {
+      const m = tab.dataset.metric;
+      if (m !== chartMetric) {
+        chartMetric = m;
+        chartSel = null;
+        haptic();
+        renderChart();
+      }
+      return;
+    }
+    const svg = e.target.closest('svg.chart-svg');
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const n = Number(svg.dataset.n);
+    const padL = Number(svg.dataset.padL);
+    const plotW = Number(svg.dataset.plotW);
+    const W = Number(svg.dataset.w);
+    const vx = ((e.clientX - rect.left) / rect.width) * W;
+    const t = Math.max(0, Math.min(1, (vx - padL) / plotW));
+    const idx = Math.round(t * (n - 1));
+    chartSel = chartSel === idx ? null : idx;
+    haptic();
+    renderChart();
+  });
+
   $('#logBtn').addEventListener('click', () => {
     weightInput.blur();
+    repsInput.blur();
     const logs = S.logs[curId] || (S.logs[curId] = []);
     const t = todayStr();
     const existing = logs.find((e) => e.d === t);
-    if (existing && existing.w === curW) return;
-    if (existing) existing.w = curW;
-    else logs.push({ d: t, w: curW });
+    if (existing && existing.w === curW && rOf(existing) === curR) return;
+    if (existing) {
+      existing.w = curW;
+      if (curR) existing.r = curR;
+      else delete existing.r;
+    } else {
+      const entry = { d: t, w: curW };
+      if (curR) entry.r = curR;
+      logs.push(entry);
+    }
     save();
     haptic();
     renderDetail();
-    toast(`${existing ? 'Updated' : 'Logged'} ${fmtW(curW)} kg`);
+    const label = curR ? `${fmtW(curW)} kg × ${curR}` : `${fmtW(curW)} kg`;
+    toast(`${existing ? 'Updated' : 'Logged'} ${label}`);
   });
 
   $('#histEditBtn').addEventListener('click', () => { histEditing = !histEditing; renderDetail(); });

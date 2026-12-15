@@ -74,6 +74,19 @@
             <button class="round-btn" id="plusBtn" aria-label="More weight">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             </button>
+            <div class="card-sep"></div>
+            <div class="reps-row">
+              <button class="round-btn sm" id="repsMinusBtn" aria-label="Fewer reps">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg>
+              </button>
+              <div class="reps-field">
+                <input id="repsInput" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" placeholder="–" aria-label="Reps">
+                <div class="unit">reps</div>
+              </div>
+              <button class="round-btn sm" id="repsPlusBtn" aria-label="More reps">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
             <p class="weight-hint" id="weightHint"></p>
           </div>
 

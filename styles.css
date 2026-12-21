@@ -65,6 +65,8 @@ html, body {
   -webkit-touch-callout: none;
 }
 body.sheet-open { background: #000; }
+body { --rest-row-height: 56px; --rest-offset: 0px; }
+body.rest-visible { --rest-offset: var(--rest-row-height); }
 button { font: inherit; letter-spacing: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; touch-action: manipulation; }
 input { -webkit-user-select: text; user-select: text; }
 [hidden] { display: none !important; }
@@ -93,6 +95,7 @@ body.sheet-open #app {
   background: var(--bg);
   transition: transform 0.45s var(--ease);
 }
+.rest-visible .view { bottom: calc(var(--rest-offset) + env(safe-area-inset-bottom)); }
 #home::after {
   content: "";
   position: absolute;
@@ -565,11 +568,35 @@ body.swiping .view, body.swiping #home::after { transition: none; }
 }
 .input-row input::placeholder { color: var(--label3); }
 
+/* ---------- Rest timer ---------- */
+.rest-timer {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 3;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--navbar);
+  box-shadow: 0 -0.5px 0 var(--sep);
+}
+.sheet .rest-timer { position: static; flex: none; }
+.rest-timer-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--rest-row-height);
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 max(16px, env(safe-area-inset-right)) 0 var(--gutter);
+}
+.rest-label { flex: 1; font-weight: 600; }
+.rest-time { font: 700 24px/1 var(--rounded); font-variant-numeric: tabular-nums; }
+.rest-timer button { min-width: 44px; height: 44px; color: var(--blue); font-size: 15px; }
+.rest-timer button:active { opacity: 0.35; }
+
 /* ---------- Toast ---------- */
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(24px + env(safe-area-inset-bottom));
+  bottom: calc(24px + env(safe-area-inset-bottom) + var(--rest-offset));
   z-index: 50;
   display: flex;
   align-items: center;

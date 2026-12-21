@@ -216,6 +216,61 @@
 
   const CHECK_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8.5l3.8 3.8L13.5 3.5"/></svg>';
 
+  /* ================= Rest timer ================= */
+
+  const REST_KEY = 'gymmer.restDeadline';
+  const REST_MS = 3 * 60 * 1000;
+  const restTimer = $('#restTimer');
+  const restLabel = $('#restLabel');
+  const restTime = $('#restTime');
+  const restStop = $('#restStop');
+  let restDeadline = readRestDeadline();
+  let restTick;
+
+  function readRestDeadline() {
+    try {
+      const deadline = Number(localStorage.getItem(REST_KEY));
+      if (Number.isFinite(deadline) && deadline > 0) return deadline;
+    } catch (e) { /* Storage is unavailable. */ }
+    return 0;
+  }
+
+  function setRestDeadline(deadline) {
+    restDeadline = deadline;
+    try {
+      if (deadline) localStorage.setItem(REST_KEY, String(deadline));
+      else localStorage.removeItem(REST_KEY);
+    } catch (e) { /* Keep the timer running in this tab. */ }
+    renderRestTimer();
+  }
+
+  function renderRestTimer() {
+    clearTimeout(restTick);
+    if (document.hidden) return;
+    restTimer.hidden = !restDeadline;
+    document.body.classList.toggle('rest-visible', Boolean(restDeadline));
+    if (!restDeadline) return;
+
+    const remaining = restDeadline - Date.now();
+    const seconds = Math.max(0, Math.ceil(remaining / 1000));
+    const label = seconds ? 'Rest timer' : 'Rest complete';
+    if (restLabel.textContent !== label) {
+      restLabel.textContent = label;
+      restStop.textContent = seconds ? 'Skip' : 'Dismiss';
+      restStop.setAttribute('aria-label', seconds ? 'Skip rest' : 'Dismiss rest timer');
+    }
+    restTime.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    if (seconds) restTick = setTimeout(renderRestTimer, remaining - (seconds - 1) * 1000);
+  }
+
+  restStop.addEventListener('click', () => setRestDeadline(0));
+  window.addEventListener('storage', (event) => {
+    if (event.key !== REST_KEY && event.key !== null) return;
+    restDeadline = readRestDeadline();
+    renderRestTimer();
+  });
+  window.addEventListener('pageshow', renderRestTimer);
+
   /* ================= Home: machines for a day ================= */
 
   let editing = false;
@@ -725,6 +780,7 @@
     }
     const n = existing.sets.length;
     save();
+    setRestDeadline(Date.now() + REST_MS);
     haptic();
     renderDetail();
     const label = curR ? `${fmtW(curW)} kg × ${curR}` : `${fmtW(curW)} kg`;
@@ -857,6 +913,7 @@
         <div class="sheet-body"></div>
       </div>`;
     $('#sheetRoot').appendChild(wrap);
+    $('.sheet', wrap).append(restTimer);
     const okBtn = $('[data-act=ok]', wrap);
     let closed = false;
     const api = {
@@ -865,6 +922,7 @@
         if (closed) return;
         closed = true;
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        $('#app').append(restTimer);
         wrap.classList.remove('open');
         document.body.classList.remove('sheet-open');
         setTimeout(() => wrap.remove(), 450);
@@ -1078,6 +1136,7 @@
           if (!confirm('Delete all your history and start again with the starter machines?')) return;
           S = seedState();
           save();
+          setRestDeadline(0);
           api.close();
           editing = false;
           if (isPushed()) closeDetail(); else renderHome();
@@ -1119,12 +1178,14 @@
 
   // Refresh "Today"/"Yesterday" labels when the app comes back to the front on a new day.
   document.addEventListener('visibilitychange', () => {
+    renderRestTimer();
     if (document.hidden) return;
     renderHome();
     if (isPushed()) renderDetail();
   });
 
   renderHome();
+  renderRestTimer();
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator) {

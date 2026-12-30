@@ -237,6 +237,7 @@
 
   function setRestDeadline(deadline) {
     restDeadline = deadline;
+    sendRestAlert();
     try {
       if (deadline) localStorage.setItem(REST_KEY, String(deadline));
       else localStorage.removeItem(REST_KEY);
@@ -253,7 +254,7 @@
 
     const remaining = restDeadline - Date.now();
     const seconds = Math.max(0, Math.ceil(remaining / 1000));
-    const label = seconds ? 'Rest timer' : 'Rest complete';
+    const label = !seconds ? 'Rest complete' : alertFailed ? 'Rest timer · no alert' : 'Rest timer';
     if (restLabel.textContent !== label) {
       restLabel.textContent = label;
       restStop.textContent = seconds ? 'Skip' : 'Dismiss';
@@ -270,6 +271,77 @@
     renderRestTimer();
   });
   window.addEventListener('pageshow', renderRestTimer);
+
+  /* ================= Rest alerts ================= */
+
+  // A web app is paused in the background, so a tiny server (push/worker.js) waits out
+  // the rest and pushes the notification. It's only ever told the push address and the delay.
+  const PUSH_URL = '';
+  const PUSH_KEY = '';
+  const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  let pushSub = null;
+  let alertFailed = false;
+
+  async function loadPushSub() {
+    if (!PUSH_URL || !pushSupported) return;
+    const reg = await navigator.serviceWorker.ready;
+    pushSub = await reg.pushManager.getSubscription();
+  }
+
+  const postAlert = (path, body) => fetch(PUSH_URL + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify(body),
+    keepalive: true, // still sent if the phone is locked straight after logging
+  }).then((res) => { if (!res.ok) throw new Error(res.status); });
+
+  function sendRestAlert() {
+    alertFailed = false;
+    if (!pushSub) return;
+    const deadline = restDeadline;
+    const delay = deadline - Date.now();
+    const body = { endpoint: pushSub.endpoint, seq: Date.now() };
+    const sent = delay > 0 ? postAlert('/rest', { ...body, delay }) : postAlert('/cancel', body);
+    sent.catch(() => {
+      if (!deadline || deadline !== restDeadline) return;
+      alertFailed = true;
+      renderRestTimer();
+    });
+  }
+
+  function renderAlertSection(el) {
+    if (!PUSH_URL) return;
+    if (!pushSupported) {
+      el.innerHTML = `<div class="list-header">Rest Alerts</div>
+        <p class="list-footer">To get a notification when your rest is over, add Gymmer to your Home Screen (iOS 16.4 or later) and open it from there.</p>
+        <div class="gap"></div>`;
+      return;
+    }
+    el.innerHTML = `<div class="list-header">Rest Alerts</div>
+      <ul class="list"><li class="row link tappable" id="sAlert">${pushSub ? 'Turn Off Rest Alerts' : 'Turn On Rest Alerts'}</li></ul>
+      <p class="list-footer">${pushSub ? 'On. ' : ''}Sends a notification when your rest is over, even with the phone locked. Needs signal.</p>
+      <div class="gap"></div>`;
+    $('#sAlert', el).addEventListener('click', async () => {
+      try {
+        if (pushSub) {
+          await postAlert('/cancel', { endpoint: pushSub.endpoint, seq: Date.now() }).catch(() => {});
+          await pushSub.unsubscribe();
+          pushSub = null;
+        } else {
+          // Must run straight from the tap, or iOS won't show the Allow prompt.
+          const reg = await navigator.serviceWorker.ready;
+          pushSub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: PUSH_KEY });
+          sendRestAlert(); // cover a rest that's already running
+          toast('Rest alerts on');
+        }
+      } catch (e) {
+        alert(Notification.permission === 'denied'
+          ? 'Notifications are blocked. Allow them in iPhone Settings → Notifications → Gymmer.'
+          : 'Couldn’t turn on rest alerts. Check your signal and try again.');
+      }
+      renderAlertSection(el);
+    });
+  }
 
   /* ================= Home: machines for a day ================= */
 
@@ -1093,6 +1165,7 @@
         const nLogs = Object.values(S.logs).reduce((a, l) => a + l.length, 0);
         const nMachines = Object.keys(S.machines).length;
         body.innerHTML = `
+          <div id="alertSection"></div>
           <div class="list-header">Backup</div>
           <ul class="list">
             <li class="row link tappable" id="sExport">Export Backup</li>
@@ -1106,6 +1179,7 @@
           <p class="list-footer center">Gymmer · ${nMachines} machine${nMachines === 1 ? '' : 's'} · ${nLogs} log${nLogs === 1 ? '' : 's'}</p>
           <input type="file" id="sFile" accept="application/json,.json" hidden>`;
 
+        renderAlertSection($('#alertSection', body));
         $('#sExport', body).addEventListener('click', exportBackup);
 
         const file = $('#sFile', body);
@@ -1186,6 +1260,7 @@
 
   renderHome();
   renderRestTimer();
+  loadPushSub().catch(() => {});
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator) {

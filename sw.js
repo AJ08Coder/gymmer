@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever any app file changes so phones pick up the update.
-const VERSION = 'gymmer-v7';
+const VERSION = 'gymmer-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -47,5 +47,26 @@ self.addEventListener('fetch', (event) => {
           })
           .catch(() => (req.mode === 'navigate' ? caches.match('./index.html') : Response.error()))
     )
+  );
+});
+
+// Rest alerts (sent by push/worker.js). iOS requires every push to show a notification.
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    self.registration.showNotification('Rest complete', {
+      body: 'Time for your next set.',
+      icon: './icons/icon-192.png',
+      tag: 'rest',
+      renotify: true,
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((windows) => (windows[0] ? windows[0].focus() : self.clients.openWindow('./')))
   );
 });

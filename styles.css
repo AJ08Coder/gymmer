@@ -207,6 +207,7 @@ body.swiping .view, body.swiping #home::after { transition: none; }
   letter-spacing: -0.08px;
 }
 .segmented.days button { height: 34px; font-size: 15px; }
+#modeSeg { margin-bottom: 8px; }
 .segmented button.on { font-weight: 600; }
 .segmented button:active:not(.on) { opacity: 0.5; }
 .seg-thumb {

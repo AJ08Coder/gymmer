@@ -11,7 +11,7 @@
     { id: 'upper', name: 'Upper' },
     { id: 'lower', name: 'Lower' },
   ];
-  const STEPS = [1, 2.5, 4.5, 5, 10];
+  const STEPS = [1, 2, 2.5, 4.5, 5, 10];
 
   // Starter machines for a typical Jetts-style floor. Every one can be renamed, re-stepped or removed.
   // Step = how much one tap of + / − changes the weight:
@@ -47,12 +47,51 @@
     lower: ['smith-squat', 'leg-press', 'lying-leg-curl', 'leg-extension', 'calf-raise'],
   };
 
+  // Home mode: adjustable dumbbells (2 kg steps, up to 24 kg each) and a bench.
+  // Weights are per dumbbell. These keep their own history, separate from the gym machines.
+  const HOME_STEP = 2;
+  const HOME_MAX = 24;
+  const HOME_EXERCISES = {
+    'home-bench': 'Dumbbell Bench Press',
+    'home-incline': 'Incline Dumbbell Press',
+    'home-shoulder': 'Dumbbell Shoulder Press',
+    'home-fly': 'Dumbbell Fly',
+    'home-lateral': 'Dumbbell Lateral Raise',
+    'home-tricep': 'Overhead Tricep Extension',
+    'home-row': 'One-Arm Dumbbell Row',
+    'home-pullover': 'Dumbbell Pullover',
+    'home-rear-delt': 'Dumbbell Rear Delt Fly',
+    'home-curl': 'Dumbbell Curl',
+    'home-hammer': 'Hammer Curl',
+    'home-split-squat': 'Bulgarian Split Squat',
+    'home-goblet': 'Goblet Squat',
+    'home-rdl': 'Romanian Deadlift',
+    'home-leg-curl': 'Dumbbell Leg Curl',
+    'home-step-up': 'Step-Up',
+    'home-calf': 'Single-Leg Calf Raise',
+  };
+  const HOME_DAYS = {
+    push: ['home-bench', 'home-incline', 'home-shoulder', 'home-fly', 'home-lateral', 'home-tricep'],
+    pull: ['home-row', 'home-pullover', 'home-rear-delt', 'home-curl', 'home-hammer'],
+    legs: ['home-split-squat', 'home-goblet', 'home-rdl', 'home-leg-curl', 'home-step-up', 'home-calf'],
+    upper: ['home-bench', 'home-row', 'home-shoulder', 'home-pullover', 'home-curl', 'home-tricep'],
+    lower: ['home-goblet', 'home-split-squat', 'home-rdl', 'home-leg-curl', 'home-step-up', 'home-calf'],
+  };
+
+  function addHomeSeed(d) {
+    for (const [id, name] of Object.entries(HOME_EXERCISES)) d.machines[id] = { id, name, step: HOME_STEP, home: true };
+    d.homeDays = {};
+    for (const day of DAYS) d.homeDays[day.id] = [...HOME_DAYS[day.id]];
+  }
+
   function seedState() {
     const machines = {};
     for (const [id, name, step] of SEED_MACHINES) machines[id] = { id, name, step };
     const days = {};
     for (const d of DAYS) days[d.id] = [...SEED_DAYS[d.id]];
-    return { v: 1, day: 'push', machines, days, logs: {} };
+    const state = { v: 1, day: 'push', mode: 'gym', machines, days, logs: {} };
+    addHomeSeed(state);
+    return state;
   }
 
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
@@ -76,16 +115,20 @@
 
   // Repairs anything odd in saved/imported data so the UI can trust it.
   function normalize(d) {
+    if (!isObj(d.homeDays)) addHomeSeed(d); // saved before Home mode existed
     for (const [id, m] of Object.entries(d.machines)) {
       if (!isObj(m) || typeof m.name !== 'string') { delete d.machines[id]; continue; }
       m.id = id;
       m.step = Number(m.step) > 0 ? Number(m.step) : 2.5;
       if (typeof m.setting === 'string' && m.setting.trim()) m.setting = m.setting.trim().slice(0, 80);
       else delete m.setting;
+      if (m.home !== true) delete m.home;
     }
     for (const day of DAYS) {
-      const arr = Array.isArray(d.days[day.id]) ? d.days[day.id] : [];
-      d.days[day.id] = [...new Set(arr)].filter((id) => d.machines[id]);
+      for (const [key, home] of [['days', false], ['homeDays', true]]) {
+        const arr = Array.isArray(d[key][day.id]) ? d[key][day.id] : [];
+        d[key][day.id] = [...new Set(arr)].filter((id) => d.machines[id] && Boolean(d.machines[id].home) === home);
+      }
     }
     for (const id of Object.keys(d.logs)) {
       const list = d.logs[id];
@@ -118,6 +161,7 @@
       d.logs[id] = [...byDay.values()].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
     }
     if (!DAYS.some((x) => x.id === d.day)) d.day = 'push';
+    if (d.mode !== 'home') d.mode = 'gym';
     d.v = 1;
     return d;
   }
@@ -187,7 +231,12 @@
     for (let i = l.length - 1; i >= 0; i--) if (l[i].d !== t) return l[i];
     return undefined;
   }
-  const daysWith = (id) => DAYS.filter((d) => S.days[d.id].includes(id));
+  const atHome = () => S.mode === 'home';
+  const dayMap = (home = atHome()) => (home ? S.homeDays : S.days);
+  // The days a machine (gym) or exercise (home) can belong to.
+  const mapOf = (id) => dayMap(Boolean(S.machines[id]?.home));
+  const daysWith = (id) => DAYS.filter((d) => mapOf(id)[d.id].includes(id));
+  const noun = () => (atHome() ? 'exercise' : 'machine');
 
   // Drop a machine that's in no day and has no history (keeps the data tidy, never loses history).
   function pruneOrphan(id) {
@@ -367,10 +416,12 @@
     $('#homeNavTitle').textContent = name;
     renderSegmented($('#daySeg'), DAYS.map((d) => d.name), DAYS.findIndex((d) => d.id === S.day), 'day');
 
-    const ids = S.days[S.day];
+    renderSegmented($('#modeSeg'), ['Gym', 'Home'], atHome() ? 1 : 0, 'mode');
+
+    const ids = dayMap()[S.day];
     const t = todayStr();
     const done = ids.filter((id) => lastLog(id)?.d === t).length;
-    $('#progress').textContent = !ids.length ? '' : done ? `${done} of ${ids.length} done today` : `${ids.length} machines`;
+    $('#progress').textContent = !ids.length ? '' : done ? `${done} of ${ids.length} done today` : `${ids.length} ${noun()}s`;
 
     const list = $('#machineList');
     list.classList.toggle('editing', editing);
@@ -394,7 +445,7 @@
             <span class="handle" aria-label="Drag to reorder"></span>
           </li>`;
         }).join('')
-      : '<li class="empty">No machines on this day yet.<br>Tap + to add one.</li>';
+      : `<li class="empty">No ${noun()}s on this day yet.<br>Tap + to add one.</li>`;
 
     const anyLogs = Object.values(S.logs).some((l) => l.length);
     $('#homeFooter').textContent = editing
@@ -413,7 +464,7 @@
   }
 
   function removeFromDay(id) {
-    const arr = S.days[S.day];
+    const arr = dayMap()[S.day];
     const idx = arr.indexOf(id);
     if (idx < 0) return;
     const snapshot = JSON.stringify(S);
@@ -428,6 +479,17 @@
       renderHome();
     });
   }
+
+  $('#modeSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-mode]');
+    if (!b) return;
+    const mode = b.dataset.mode === '1' ? 'home' : 'gym';
+    if (mode === S.mode) return;
+    S.mode = mode;
+    save();
+    haptic();
+    renderHome();
+  });
 
   $('#daySeg').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-day]');
@@ -482,7 +544,7 @@
       handle.removeEventListener('pointerup', up);
       handle.removeEventListener('pointercancel', up);
       if (to !== from) {
-        const arr = S.days[S.day];
+        const arr = dayMap()[S.day];
         const [id] = arr.splice(from, 1);
         arr.splice(to, 0, id);
         save();
@@ -601,9 +663,11 @@
     }
 
     const logs = logsOf(curId);
-    $('#weightHint').textContent = logs.length
-      ? `− / + step ${fmtW(m.step)} kg · tap numbers to type`
-      : 'Tap numbers to type weight and reps';
+    $('#weightHint').textContent = m.home
+      ? `Weight of one dumbbell · − / + step ${fmtW(m.step)} kg`
+      : logs.length
+        ? `− / + step ${fmtW(m.step)} kg · tap numbers to type`
+        : 'Tap numbers to type weight and reps';
     renderLogButton();
     renderTodaySets();
 
@@ -762,7 +826,13 @@
   }
 
   $('#minusBtn').addEventListener('click', () => { haptic(); setW(curW - S.machines[curId].step); });
-  $('#plusBtn').addEventListener('click', () => { haptic(); setW(curW + S.machines[curId].step); });
+  $('#plusBtn').addEventListener('click', () => {
+    const m = S.machines[curId];
+    const next = curW + m.step;
+    haptic();
+    // A heavier weight typed by hand is left alone.
+    setW(m.home ? Math.max(curW, Math.min(next, HOME_MAX)) : next);
+  });
   $('#repsMinusBtn').addEventListener('click', () => { haptic(); setR(curR - 1); });
   $('#repsPlusBtn').addEventListener('click', () => { haptic(); setR(curR === 0 ? 10 : curR + 1); });
 
@@ -1016,17 +1086,20 @@
   function openMachineSheet(id, focusSetting = false) {
     const isNew = !id;
     const m = id ? S.machines[id] : null;
+    const home = isNew ? atHome() : Boolean(m.home);
+    const map = dayMap(home);
+    const Kind = home ? 'Exercise' : 'Machine';
     const draft = {
       name: m ? m.name : '',
       setting: m && m.setting ? m.setting : '',
-      step: m ? m.step : 5,
+      step: m ? m.step : home ? HOME_STEP : 5,
       days: new Set(isNew ? [S.day] : daysWith(id).map((d) => d.id)),
     };
     const steps = STEPS.includes(draft.step) ? STEPS : [...STEPS, draft.step].sort((a, b) => a - b);
     const here = dayName(S.day);
 
     openSheet({
-      title: isNew ? 'New Machine' : 'Edit Machine',
+      title: `${isNew ? 'New' : 'Edit'} ${Kind}`,
       action: isNew ? 'Add' : 'Save',
       onAction() {
         const name = draft.name.trim();
@@ -1035,7 +1108,7 @@
         let mid = id;
         if (isNew) {
           mid = uid();
-          S.machines[mid] = { id: mid, name, step: draft.step, ...(setting ? { setting } : {}) };
+          S.machines[mid] = { id: mid, name, step: draft.step, ...(setting ? { setting } : {}), ...(home ? { home } : {}) };
         } else {
           m.name = name;
           m.step = draft.step;
@@ -1043,7 +1116,7 @@
           else delete m.setting;
         }
         for (const d of DAYS) {
-          const arr = S.days[d.id];
+          const arr = map[d.id];
           const has = arr.includes(mid);
           if (draft.days.has(d.id) && !has) arr.push(mid);
           if (!draft.days.has(d.id) && has) arr.splice(arr.indexOf(mid), 1);
@@ -1056,13 +1129,13 @@
       },
       build(body, api) {
         const existing = isNew
-          ? Object.values(S.machines).filter((x) => !S.days[S.day].includes(x.id)).sort((a, b) => a.name.localeCompare(b.name))
+          ? Object.values(S.machines).filter((x) => Boolean(x.home) === home && !map[S.day].includes(x.id)).sort((a, b) => a.name.localeCompare(b.name))
           : [];
         body.innerHTML = `
           <div class="gap"></div>
           <ul class="list">
             <li class="row input-row">
-              <input id="mName" type="text" placeholder="Machine name" maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(draft.name)}">
+              <input id="mName" type="text" placeholder="${Kind} name" maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(draft.name)}">
             </li>
             <li class="row input-row">
               <input id="mSetting" type="text" placeholder="Setting (optional, e.g. Seat 4, Pad 6)" maxlength="80" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" value="${esc(draft.setting)}">
@@ -1070,7 +1143,7 @@
           </ul>
           <div class="list-header">Weight step (kg)</div>
           <div class="segmented" id="mStep"></div>
-          <p class="list-footer">How much − and + change the weight. Big pin-stack machines usually go up in 5 kg plates; cables and small machines often 2.5 kg.</p>
+          <p class="list-footer">How much − and + change the weight. ${home ? `+ stops at ${HOME_MAX} kg.` : 'Big pin-stack machines usually go up in 5 kg plates; cables and small machines often 2.5 kg.'}</p>
           <div class="list-header">Days</div>
           <ul class="list" id="mDays">${DAYS.map((d) => `
             <li class="row check tappable ${draft.days.has(d.id) ? 'on' : ''}" data-day="${d.id}">
@@ -1078,10 +1151,10 @@
             </li>`).join('')}</ul>
           ${isNew ? '' : `
             <div class="gap"></div>
-            <ul class="list"><li class="row danger tappable" id="mDelete">Delete Machine</li></ul>
+            <ul class="list"><li class="row danger tappable" id="mDelete">Delete ${Kind}</li></ul>
             <p class="list-footer">Removes it from every day and deletes its history.</p>`}
           ${existing.length ? `
-            <div class="list-header">Or add an existing machine to ${esc(here)}</div>
+            <div class="list-header">Or add an existing ${noun()} to ${esc(here)}</div>
             <ul class="list" id="mExisting">${existing.map((x) => {
               const ds = daysWith(x.id).map((d) => d.name).join(', ');
               const n = logsOf(x.id).length;
@@ -1127,7 +1200,7 @@
             if (!confirm(`Delete “${m.name}”${n ? ` and its ${n} logged session${n === 1 ? '' : 's'}` : ''}? This can’t be undone.`)) return;
             delete S.machines[id];
             delete S.logs[id];
-            for (const d of DAYS) S.days[d.id] = S.days[d.id].filter((x) => x !== id);
+            for (const d of DAYS) map[d.id] = map[d.id].filter((x) => x !== id);
             save();
             api.close();
             if (isPushed() && curId === id) closeDetail();
@@ -1141,7 +1214,7 @@
           ex.addEventListener('click', (e) => {
             const li = e.target.closest('li[data-id]');
             if (!li) return;
-            S.days[S.day].push(li.dataset.id);
+            map[S.day].push(li.dataset.id);
             save();
             api.close();
             renderHome();

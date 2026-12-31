@@ -276,8 +276,8 @@
 
   // A web app is paused in the background, so a tiny server (push/worker.js) waits out
   // the rest and pushes the notification. It's only ever told the push address and the delay.
-  const PUSH_URL = '';
-  const PUSH_KEY = '';
+  const PUSH_URL = 'https://gymmer-rest.ajkempton10.workers.dev';
+  const PUSH_KEY = 'BPYvEvt39nL-I9dtnMaz5JUdYgCq5Yc9-c8v_8qkFEn3ceuOa01vzwgdd3AB_eMmkgPCOaGYwkRP7bu1mBjdvXI';
   const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   let pushSub = null;
   let alertFailed = false;
